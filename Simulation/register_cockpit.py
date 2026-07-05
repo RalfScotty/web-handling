@@ -13,8 +13,15 @@ Kern-Bausteine:
      -> Geschwindigkeitssprung => e RAMPT (Integrator);  e1 sofort, e2 nach tau, e3 nach 2tau (Totzeit).
   * ZEITDISKRETER, rapportgetakteter Regler + Entkoppler:  T_s = L_R / v  (drehzahlinvariant),
     Stellgroessen als Zero-Order-Hold (ZOH) gehalten.
-  * Entkoppler:  ohne | statisch (konst. kappa) | dynamisch (Washout) (totzeitrichtig, exakt).
+  * Geometrie getrennt einstellbar:  Span L -> Totzeit tau = L/v ;  Druckwalzen-Durchmesser D ->
+    Rapportlaenge L_R = pi*D -> Reglertakt T_s = L_R/v.  tau und T_s koennen unterschiedlich sein.
+  * Reglertypen:  PI | Smith-PI (Totzeitkompensator) |
+    Kalman-DOB (P-Regler, I-Anteil ersetzt durch Kalman-Stoerbeobachter: schaetzt d, steuert -d vor).
+  * Entkoppler:  ohne | dynamisch (Washout) (totzeitrichtig, exakt).
   * Stoerung (Sprung/Impuls) auf eine Zone, optionales Prozessrauschen (Geschw.-Rauschen).
+  * Hochlauf-Szenario:  Bahngeschwindigkeit rampt v_start -> v_end (einstellbar); Beschleunigungsstoerung
+    d = k*dv/dt (Achs-Nachfuehrfehler); Vergleich PI vs Smith-PI vs Kalman-DOB (laengenbasiertes Modell).
+  * Bahngeschwindigkeit v in m/min (Anzeige); intern m/s (v[m/s] = v[m/min]/60).
   * Feinsicht im Tab "Washout-Theorie": kappa ist das Zeitmittel des Hochpasses W(s)=tau_w*s/(tau_w*s+1).
 
 Start:   streamlit run register_cockpit.py
@@ -29,12 +36,13 @@ from plotly.subplots import make_subplots
 # ----------------------------------------------------------------------------------
 #  Maschinen-Animation (SVG + JS, als HTML eingebettet)
 # ----------------------------------------------------------------------------------
-def machine_animation_html(v0, L_R, decoupler="washout", height=330):
+def machine_animation_html(v0, L_span, L_R, decoupler="washout", height=330):
     """Liefert eigenstaendiges HTML: 4 Druckwerke + Gegendruckzylinder, laufende Bahn,
-    Druckmarken (1 je Rapport) und Sensoren. Bahngeschwindigkeit treibt die Animation."""
+    Druckmarken (1 je Rapport) und Sensoren. Bahngeschwindigkeit treibt die Animation.
+    Werkabstand = Span L (240 px); Markenabstand = Rapport L_R = pi*D (skaliert relativ zum Span)."""
     v_px = max(20.0, v0 * 50.0)          # Bahngeschwindigkeit -> Pixel/s
-    works = [140, 380, 620, 860]         # x-Positionen der 4 Werke (Spalten)
-    rap_px = 240                          # Rapportabstand in px (= Werkabstand -> Marken deckungsgleich)
+    works = [140, 380, 620, 860]         # x-Positionen der 4 Werke (Spalten) = Span L (240 px Abstand)
+    rap_px = 240.0 * (L_R / L_span)       # Rapportabstand in px = Walzenumfang relativ zum Span
     cmyk = ["#17a2b8", "#d63384", "#ffc107", "#212529"]  # 4 Werke (C, M, Y, K)
     tmpl = r"""<!doctype html><html><head><meta charset="utf-8"><style>
   html,body{margin:0;background:#0e1117;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden;}
@@ -109,7 +117,7 @@ for(let k=0;k<N;k++){
   }
   marks.push({base:base, x:base, ticks:ticks, printed:[false,false,false,false]});
 }
-document.getElementById("vlab").textContent="Bahngeschwindigkeit v = __V0__ m/s   ·   Rapport L_R = __LR__ m   ·   1 Marke/Umdrehung (Marken deckungsgleich)";
+document.getElementById("vlab").textContent="Bahngeschwindigkeit v = __V0__ m/min   ·   Span L = __LSPAN__ m (Werkabstand)   ·   Rapport L_R = π·D = __LR__ m (Markenabstand)";
 let ang=0, off=0, last=performance.now();
 function frame(now){
   const dt=Math.min(0.05,(now-last)/1000);last=now;
@@ -146,10 +154,10 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 </script></body></html>"""
-    html = (tmpl.replace("__VPX__", f"{v_px:.1f}").replace("__RAP__", str(rap_px))
+    html = (tmpl.replace("__VPX__", f"{v_px:.1f}").replace("__RAP__", f"{rap_px:.1f}")
                 .replace("__WORKS__", str(works)).replace("__COL__", str(cmyk))
-                .replace("__V0__", f"{v0:.1f}").replace("__LR__", f"{L_R:.2f}")
-                .replace("__H__", str(height)))
+                .replace("__V0__", f"{v0*60:.0f}").replace("__LR__", f"{L_R:.2f}")
+                .replace("__LSPAN__", f"{L_span:.2f}").replace("__H__", str(height)))
     return html
 
 # ----------------------------------------------------------------------------------
@@ -188,6 +196,46 @@ def smith_design(zeta, wn, Ks=1.0):
     return Kp, Ti
 
 
+class KalmanDOB:
+    """Kalman-Filter mit augmentiertem Stoerzustand (Stoerbeobachter / Extended-State-Observer) je Kanal.
+       ERSETZT den I-Anteil: statt den Fehler aufzuintegrieren, wird die konstante Stoergeschwindigkeit
+       d online geschaetzt und per Vorsteuerung kompensiert (kein Integrator-Phasenverzug im Regelkreis).
+
+       Modell (rapportgetaktet, Abtastung T_s), je Kanal ein 2-Zustands-Filter:
+           x = [e, d];   e_{k+1} = e_k + T_s*(u_k + d_k) + w_e;   d_{k+1} = d_k + w_d   (Random-Walk)
+           y_k = e_k + v_k
+       -> e_hat entrauscht die Messung, d_hat schaetzt die Stoerung.
+       lam skaliert das Prozessrauschen q_d der Stoerung: klein = glatt/traege, gross = schnell/rauschig.
+       (q_d = (lam*3e-5)^2 empirisch kalibriert: lam=1 ~ 2 Takte Einschwingen, lam~3 ~ Deadbeat.)"""
+    def __init__(self, n=3, lam=1.0, q_e=1e-12, r=9e-12):
+        self.n = n
+        self.q_e = q_e
+        self.r = r
+        self.q_d = (lam * 3e-5)**2
+        self.reset()
+
+    def reset(self):
+        self.x = np.zeros((self.n, 2))                              # [e, d] je Kanal
+        self.P = np.tile(np.array([[1e-6, 0.0], [0.0, 1e-6]]), (self.n, 1, 1))
+
+    def step(self, y, u, Ts):
+        """Ein Rapport-Takt. y = gemessenes e (n,), u = zuletzt angewandte Stellgeschw. (n,).
+           Rueckgabe (e_hat, d_hat) je (n,)."""
+        A = np.array([[1.0, Ts], [0.0, 1.0]])
+        B = np.array([Ts, 0.0]); C = np.array([1.0, 0.0])
+        Q = np.array([[self.q_e, 0.0], [0.0, self.q_d]])
+        e_hat = np.zeros(self.n); d_hat = np.zeros(self.n)
+        for k in range(self.n):
+            xp = A @ self.x[k] + B * u[k]                          # Praediktion Zustand
+            Pp = A @ self.P[k] @ A.T + Q                          # Praediktion Kovarianz
+            S = C @ Pp @ C + self.r                               # Innovationskovarianz
+            K = (Pp @ C) / S                                      # Kalman-Verstaerkung
+            self.x[k] = xp + K * (y[k] - C @ xp)                 # Korrektur
+            self.P[k] = (np.eye(2) - np.outer(K, C)) @ Pp
+            e_hat[k] = self.x[k, 0]; d_hat[k] = self.x[k, 1]
+        return e_hat, d_hat
+
+
 class LengthDelay:
     """Verzoegert ein (Skalar- oder Vektor-)Signal um L Meter BAHNWEG (= Totzeit L/v, drehzahlinvariant,
        auch bei veraenderlicher v). step(xi, val): xi = aufsummierte Bahnlaenge; gibt val bei (xi-L)."""
@@ -211,12 +259,10 @@ class LengthDelay:
 
 def decouple_phi(v_tot, mode, om, vh1, vh2):
     """Entkoppler u = D*v auf der I-Tt-Kaskade (Kopplungsfaktor om = 1-kappa).
-       ohne: u=v · statisch: konstantes om · dynamisch (Washout): Nachbar-Befehle um tau/2tau verzoegert
-       (vh1, vh2 = v_tot der letzten beiden Rapport-Takte = t-tau, t-2tau)."""
+       ohne: u=v · dynamisch (Washout): Nachbar-Befehle um tau/2tau verzoegert aufgeschaltet
+       (vh1, vh2 = v_tot der letzten beiden Rapport-Takte = t-tau, t-2tau) -> totzeitrichtig, exakt."""
     if mode == "ohne":
         return v_tot.copy()
-    if mode == "statisch":
-        return np.array([v_tot[0], v_tot[1] + om*v_tot[0], v_tot[2] + om*v_tot[1] + om*v_tot[0]])
     # dynamisch (Washout) (totzeitrichtig -> exakt fuer dieses Modell)
     return np.array([v_tot[0], v_tot[1] + om*vh1[0], v_tot[2] + om*vh1[1] + om*vh2[0]])
 
@@ -233,10 +279,10 @@ def simulate(cfg):
        rapportgetakteter PI + Entkoppler (ZOH). Rueckgabe: dict mit t, E, V, U, D, Kp, Ti, T_s, Tt, ..."""
     v0  = cfg["v0"]
     L   = cfg["L"]
-    tau = L / v0                              # Transport-Totzeit je Zone = L/v
+    tau = L / v0                              # Transport-Totzeit je Zone = L/v (Span!)
     Tt  = tau                                 # Auslegungs-Totzeit der SISO-Strecke
-    L_R = L                                   # 1 Marke je Umdrehung (D = L/pi)
-    T_s = L_R / v0                            # Regler-Zykluszeit (= tau, rapportsynchron)
+    L_R = cfg.get("L_R", L)                   # Rapportlaenge = pi*D (Druckwalzen-Umfang, 1 Marke/Umdrehung)
+    T_s = L_R / v0                            # Regler-Zykluszeit (unabhaengig von tau, wenn L_R != L)
     kappa = cfg.get("kappa", 0.6)            # konstanter Kopplungsfaktor (Zeitmittel des Washouts)
     om  = 1.0 - kappa                         # uebertragener Anteil im phi-Kaskadenmodell
 
@@ -248,9 +294,12 @@ def simulate(cfg):
     ctrl_type = cfg.get("controller", "PI")
     if ctrl_type == "Smith":
         Kp, Ti = smith_design(cfg.get("zeta", 0.8), cfg.get("wn", 4.0))
+    elif ctrl_type == "Kalman":
+        Kp = cfg.get("kf_wcl", 2.0); Ti = np.inf                 # kein I-Anteil: der Stoerbeobachter uebernimmt
     else:
         Kp, Ti = pi_design(cfg["wc"], cfg["phiR"], Tt)
     control = cfg["control_on"] and (Kp is not None)
+    kf = KalmanDOB(n=3, lam=cfg.get("kf_lam", 1.0)) if ctrl_type == "Kalman" else None
 
     # Stoerung (Geschwindigkeit) auf gewaehlte Zone -> wirkt wie ein Stell-dv (Integrator!)
     D = np.zeros((n, 3))
@@ -273,9 +322,12 @@ def simulate(cfg):
     eraw = np.zeros((n, 3))                   # physikalischer Registerfehler (ohne e0-Offset)
     E = np.zeros((n, 3)); V = np.zeros((n, 3)); U = np.zeros((n, 3)); N = np.zeros((n, 3))
     Vt = np.zeros((n, 3)); Ym = np.zeros((n, 3))   # v_tot- und Smith-Modell-Historie (fuer Totzeit)
+    Ehat = np.zeros((n, 3)); Dhat = np.zeros((n, 3))   # Kalman-Schaetzungen (entrauschtes e, Stoerung d)
     I = np.zeros(3); ym = np.zeros(3)
     clock = RapportClock(L_R)
     e_held = np.zeros(3); v_pi_held = np.zeros(3); noise_held = np.zeros(3)
+    u_kf_prev = np.zeros(3)                          # Kalman: zuletzt angewandte Stellgeschw. (ZOH) fuer die Praediktion
+    ehat_held = np.zeros(3); dhat_held = np.zeros(3)
     decmode = cfg["decoupler"]; smith = (ctrl_type == "Smith")
 
     for i in range(n):
@@ -304,6 +356,13 @@ def simulate(cfg):
             I = I + e_held * dt
             v_pi = -Kp * ehat - (Kp / Ti) * I
             ym = ym + v_pi * dt                            # Modell-Integrator (totzeitfrei, Ks=1)
+        elif control and ctrl_type == "Kalman":
+            # P-Regler + Kalman-Stoerbeobachter: der I-Anteil wird durch die Stoer-Vorsteuerung -d_hat ersetzt.
+            # Der KF schaetzt aus e_held und der zuletzt angewandten Stellgeschw. u_kf_prev den Zustand [e, d].
+            if tick:
+                ehat_held, dhat_held = kf.step(e_held, u_kf_prev, T_s)
+                v_pi_held = -Kp * ehat_held - dhat_held      # P auf entrauschtem ê + Stoerkompensation -d_hat
+            v_pi = v_pi_held
         elif control:
             # PI: rapportgetaktet (ZOH) — neue Stellung nur bei neuer Messung
             if tick:
@@ -313,8 +372,11 @@ def simulate(cfg):
         else:
             v_pi = np.zeros(3)
         Ym[i] = ym
+        Ehat[i] = ehat_held; Dhat[i] = dhat_held
 
         v_tot = v_pi + Vc[i]
+        if tick and ctrl_type == "Kalman":
+            u_kf_prev = v_tot.copy()                        # bekannte Stellgroesse (ZOH) fuer die naechste Praediktion
         Vt[i] = v_tot
         vd1 = Vt[i-Nd]    if i-Nd   >= 0 else np.zeros(3)  # v_tot(t - tau)
         vd2 = Vt[i-2*Nd]  if i-2*Nd >= 0 else np.zeros(3)  # v_tot(t - 2tau)
@@ -322,7 +384,7 @@ def simulate(cfg):
         V[i] = v_tot; U[i] = u; N[i] = noise_held
 
     return dict(t=t, E=E.T, V=V.T, U=U.T, D=D.T, Kp=Kp, Ti=Ti, T_s=T_s, Tt=Tt,
-                tau=tau, kappa=kappa, L_R=L_R)
+                tau=tau, kappa=kappa, L_R=L_R, Ehat=Ehat.T, Dhat=Dhat.T)
 
 
 # ----------------------------------------------------------------------------------
@@ -332,8 +394,9 @@ def simulate(cfg):
 from collections import deque
 
 class LiveSim:
-    def __init__(self, L=0.6, kappa=0.6, dt=2e-3, window=25.0):
-        self.L = L; self.kappa = kappa; self.om = 1.0 - kappa
+    def __init__(self, L=0.6, L_R=None, kappa=0.6, dt=2e-3, window=25.0):
+        self.L = L; self.L_R = L_R if L_R is not None else L   # Span L vs. Rapport L_R=pi*D
+        self.kappa = kappa; self.om = 1.0 - kappa
         self.dt = dt; self.window = window
         self.reset()
 
@@ -344,6 +407,10 @@ class LiveSim:
         self.I = np.zeros(3); self.ym = np.zeros(3)
         self.e_held = np.zeros(3); self.v_pi_held = np.zeros(3)
         self.u_held = np.zeros(3); self.noise_held = np.zeros(3); self.dist = np.zeros(3)
+        self.u_ff = np.zeros(3)                       # optionale Vorsteuerung (wirkt direkt auf die Achse)
+        self.u_kf_prev = np.zeros(3)                              # Kalman: zuletzt angewandte Stellgeschw. (ZOH)
+        self.kf = KalmanDOB(n=3, lam=1.0)                        # Kalman-Stoerbeobachter (q_d wird live aus lam gesetzt)
+        self.e_hat = np.zeros(3); self.d_hat = np.zeros(3)
         self.d_phi1 = LengthDelay(L); self.d_phi2 = LengthDelay(L)
         self.d_e1 = LengthDelay(L);   self.d_e2 = LengthDelay(L)
         self.d_ym = LengthDelay(L, dim=3)            # Smith-Modell ym ist 3-Vektor
@@ -356,10 +423,10 @@ class LiveSim:
         self._k = 0
 
     def step(self, p):
-        dt = self.dt; v = max(0.05, p["v_line"]); L = self.L; L_R = L
+        dt = self.dt; v = max(0.05, p["v_line"]); L = self.L; L_R = self.L_R
         # 1) Strecke: phi integriert die letzte Stellgroesse + Stoerung + Rauschen
         self.xi += v * dt; self.t += dt
-        self.phi[1:] += (self.u_held + self.dist + self.noise_held) * dt
+        self.phi[1:] += (self.u_held + self.u_ff + self.dist + self.noise_held) * dt
         # 2) Registerfehler aus phi mit Laengen-Totzeit (L Meter)
         phi1d = self.d_phi1.step(self.xi, self.phi[1])
         phi2d = self.d_phi2.step(self.xi, self.phi[2])
@@ -384,6 +451,12 @@ class LiveSim:
             self.I += self.e_held * dt
             v_pi = -Kp * ehat - (Kp / Ti) * self.I
             self.ym += v_pi * dt
+        elif p["control_on"] and p["controller"] == "Kalman":
+            if tick:
+                self.kf.q_d = (p.get("kf_lam", 1.0) * 3e-5)**2   # Beobachter-Aggressivitaet live
+                self.e_hat, self.d_hat = self.kf.step(self.e_held, self.u_kf_prev, T_s)
+                self.v_pi_held = -Kp * self.e_hat - self.d_hat   # P auf entrauschtem ê + Stoer-Vorsteuerung (statt I)
+            v_pi = self.v_pi_held
         elif p["control_on"]:
             if tick:
                 self.I += self.e_held * T_s
@@ -393,6 +466,8 @@ class LiveSim:
             v_pi = np.zeros(3)
         # 5) Sollwert + Entkoppler (laengenbasierte Verzoegerung)
         v_tot = v_pi + p["cmd"]
+        if p["controller"] == "Kalman" and tick:
+            self.u_kf_prev = v_tot.copy()                # bekannte Stellgroesse (ZOH) fuer die naechste Praediktion
         vd1 = self.d_v1.step(self.xi, v_tot)
         vd2 = self.d_v2.step(self.xi, v_tot)
         self.u_held = decouple_phi(v_tot, p["decoupler"], self.om, vd1, vd2)
@@ -408,13 +483,114 @@ class LiveSim:
 
 
 # ----------------------------------------------------------------------------------
+#  Hochlauf-Szenario:  Bahngeschwindigkeit rampt von v_start auf v_end.
+#  Laeuft auf dem LiveSim-Kern (LAENGENBASIERTE Totzeit -> v darf sich aendern; tau=L/v folgt live).
+#  Registerfehler-Quelle: beim Beschleunigen erzeugt die endliche Achs-Nachfuehrung einen
+#  Stoergeschwindigkeitsanteil ~ Bahnbeschleunigung:  d_acc = k_acc * dv/dt  (je Achse).
+#  PI wird drehzahlgefuehrt (ωc bei grosser Totzeit reduziert); Smith/Kalman adaptieren via L/v selbst.
+# ----------------------------------------------------------------------------------
+def _ramp_design(controller, v, L, wc, phiR, zeta, wn, wcl):
+    """Reglerparameter beim aktuellen v (m/s). PI: drehzahlgefuehrt, ωc so weit senken, bis auslegbar."""
+    if controller == "Smith":
+        return smith_design(zeta, wn)
+    if controller == "Kalman":
+        return wcl, np.inf
+    wc_s = wc                                       # PI: bei grosser Totzeit ωc reduzieren
+    Kp, Ti = pi_design(wc_s, phiR, L / v)
+    while Kp is None and wc_s > 0.2:
+        wc_s *= 0.85
+        Kp, Ti = pi_design(wc_s, phiR, L / v)
+    return (Kp, Ti) if Kp is not None else (0.2, 5.0)
+
+
+def _ramp_profile(t, t_hold, t_ramp, v_start, v_end, smooth):
+    """Geschwindigkeit v(t) und Beschleunigung a=dv/dt fuer die Rampe.
+       smooth in [0,1] mischt lineares Profil (0, scharfe Ecken) mit Smoothstep-S-Kurve (1, verschliffen).
+       Formfunktion f: [0,1]->[0,1]:  f = (1-s)*p + s*(3p^2-2p^3),  f' = (1-s) + 6s*p*(1-p).
+       Die Rampendauer t_ramp bleibt bei jeder Glaettung erhalten (nur die Ecken werden gerundet)."""
+    dv = v_end - v_start
+    if t < t_hold:
+        return v_start, 0.0
+    if t >= t_hold + t_ramp or t_ramp <= 0:
+        return v_end, 0.0
+    p = (t - t_hold) / t_ramp
+    s = smooth
+    f  = (1 - s) * p + s * (3 * p**2 - 2 * p**3)
+    fp = (1 - s) + 6 * s * p * (1 - p)              # df/dp
+    v = v_start + dv * f
+    a = dv * fp / t_ramp                            # dv/dt = dv * f' * (1/t_ramp)
+    return v, a
+
+
+def simulate_ramp(controller, L, L_R, kappa, v_start, v_end, t_hold, t_ramp, t_end,
+                  k_acc, decoupler, wc, phiR, zeta, wn, wcl, kf_lam, smooth=0.0, ff_on=False):
+    """Ein Hochlauf fuer EINEN Regler. Rueckgabe (t, E(3,N), v(N))  [v in m/s].
+       smooth: Glaettung des Rampenprofils (0..1).  ff_on: Beschleunigungs-Vorsteuerung -k*a (hebt
+       die Beschleunigungsstoerung auf, bevor sie zum Registerfehler wird)."""
+    dt = 2e-3
+    sim = LiveSim(L=L, L_R=L_R, kappa=kappa, dt=dt)
+    n = int(round(t_end / dt)) + 1
+    T = np.zeros(n); Vv = np.zeros(n); E = np.zeros((n, 3))
+    for i in range(n):
+        t = i * dt
+        v, a = _ramp_profile(t, t_hold, t_ramp, v_start, v_end, smooth)
+        sim.dist = np.full(3, k_acc * a)            # Beschleunigungsstoerung (Achs-Nachfuehrfehler)
+        sim.u_ff = np.full(3, -k_acc * a) if ff_on else np.zeros(3)   # Vorsteuerung: bekannte Stoerung wegheben
+        Kp, Ti = _ramp_design(controller, max(v, 0.05), L, wc, phiR, zeta, wn, wcl)
+        p = dict(v_line=v, controller=controller, Kp=Kp, Ti=Ti, kf_lam=kf_lam,
+                 control_on=(controller != "aus"), decoupler=decoupler, cmd=np.zeros(3), noise_sig=0.0)
+        sim.step(p)
+        T[i] = t; Vv[i] = v; E[i] = sim.e
+    return T, E.T, Vv
+
+
+# ----------------------------------------------------------------------------------
 #  STREAMLIT-UI
 # ----------------------------------------------------------------------------------
 st.set_page_config(page_title="Registerregelung — Cockpit", page_icon="🎯", layout="wide")
 
 COL_E = ["#C0392B", "#8E44AD", "#117A65"]      # e1, e2, e3
 COL_U = ["#1F4E79", "#2E86C1", "#28B463"]      # u1, u2, u3
-TOL_UM = 50.0                                   # Registertoleranz +/- 50 um
+TOL_UM = 50.0                                   # Registertoleranz +/- um (Default; per Sidebar-Slider parametrierbar)
+
+
+# ----------------------------------------------------------------------------------
+#  Subplot-Formen robust (Plotly 6 fuegt add_hline/add_hrect/add_vline mit row/col
+#  STILL KEINE Shapes hinzu -> Band, Null-Linien, Marker fehlen). Darum explizit via
+#  add_shape mit "x domain"/"y domain"-Referenzen auf die jeweilige Subplot-Achse.
+# ----------------------------------------------------------------------------------
+def _axref(row):
+    """(xref, yref)-Achsennamen einer make_subplots(rows, 1)-Zeile (1-basiert)."""
+    n = "" if row == 1 else str(row)
+    return f"x{n}", f"y{n}"
+
+def add_tol_band(fig, tol, row=1, label=True):
+    """Transparentes Toleranzband ±tol [µm] (grün) + gestrichelte Kanten auf Subplot-Zeile `row`."""
+    xr, yr = _axref(row)
+    fig.add_shape(type="rect", xref=f"{xr} domain", yref=yr, x0=0, x1=1, y0=-tol, y1=tol,
+                  fillcolor="rgba(40,180,99,0.15)", line_width=0, layer="below")
+    for y in (tol, -tol):
+        fig.add_shape(type="line", xref=f"{xr} domain", yref=yr, x0=0, x1=1, y0=y, y1=y,
+                      line=dict(color="rgba(40,180,99,0.6)", dash="dash", width=1), layer="below")
+    if label:
+        fig.add_annotation(xref=f"{xr} domain", yref=yr, x=0.0, y=tol, text=f"±{tol:.0f} µm",
+                           showarrow=False, font=dict(size=11, color="#1e8449"),
+                           xanchor="left", yanchor="bottom")
+
+def add_hline_sp(fig, y, row=1, color="#888", dash="dot", width=1):
+    """Horizontale Linie in Datenkoordinate y ueber die volle Breite von Subplot-Zeile `row`."""
+    xr, yr = _axref(row)
+    fig.add_shape(type="line", xref=f"{xr} domain", yref=yr, x0=0, x1=1, y0=y, y1=y,
+                  line=dict(color=color, dash=dash, width=width), layer="below")
+
+def add_vline_sp(fig, x, row=1, color="#E67E22", dash="dot", text=None):
+    """Vertikale Linie bei Datenkoordinate x ueber die volle Hoehe von Subplot-Zeile `row`."""
+    xr, yr = _axref(row)
+    fig.add_shape(type="line", xref=xr, yref=f"{yr} domain", x0=x, x1=x, y0=0, y1=1,
+                  line=dict(color=color, dash=dash, width=1))
+    if text:
+        fig.add_annotation(xref=xr, yref=f"{yr} domain", x=x, y=0.98, text=text, showarrow=False,
+                           font=dict(size=11, color=color), xanchor="left", yanchor="top")
 
 st.title("🎯 Registerregelung — Lern-Cockpit")
 st.caption("4 Druckwerke · 3 Spans · Integrator-+-Totzeit-Kaskade ($e=\\int$, τ=L/v je Zone) · "
@@ -425,31 +601,42 @@ with st.sidebar:
     st.header("⚙️ Parameter")
 
     with st.expander("🏗️ Maschine & Bahn", expanded=True):
-        v0 = st.slider("Bahngeschwindigkeit v [m/s]", 0.5, 6.0, 2.0, 0.1,
-                       help="Bestimmt Totzeit Tt = L/v UND Reglertakt T_s = L_R/v (drehzahlinvariant).")
+        v_mmin = st.slider("Bahngeschwindigkeit v [m/min]", 30, 360, 120, 5,
+                           help="Bestimmt Totzeit τ = L/v UND Reglertakt T_s = L_R/v (drehzahlinvariant). "
+                                "Intern in m/s gerechnet (v[m/s] = v[m/min]/60).")
+        v0 = v_mmin / 60.0                        # intern in m/s
         L = st.slider("Spanlänge L [m]", 0.2, 1.2, 0.6, 0.05,
-                      help="Freie Bahnlänge je Feld. L_R = L (eine Marke je Umdrehung).")
-        st.metric("Totzeit τ = L/v (je Zone)", f"{L/v0*1000:.0f} ms")
-        st.metric("Reglertakt T_s = L_R/v", f"{L/v0*1000:.0f} ms")
-        st.caption("Geschwindigkeitssprung ⇒ Register **rampt** (Integrator). e₁ sofort, e₂ nach τ, "
-                   "e₃ nach 2τ (Transport-Totzeit, Kaskade über alle Zonen).")
+                      help="Freie Bahnlänge zwischen zwei Druckwerken → bestimmt die **Transport-Totzeit** τ=L/v.")
+        D_mm = st.slider("Druckwalzen-Ø D [mm]", 50, 400, 191, 1,
+                         help="Durchmesser der Druckwalze → **Rapportlänge** L_R = π·D (Umfang, 1 Marke/Umdrehung) "
+                              "→ **Reglertakt** T_s = L_R/v. Unabhängig vom Span: τ und T_s können verschieden sein.")
+        L_R = np.pi * D_mm / 1000.0               # Rapportlaenge = Walzenumfang [m]
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Totzeit τ = L/v", f"{L/v0*1000:.0f} ms")
+        c2.metric("Reglertakt T_s = L_R/v", f"{L_R/v0*1000:.0f} ms")
+        c3.metric("Rapport L_R = π·D", f"{L_R*1000:.0f} mm")
+        st.caption(f"τ und T_s sind **{'≈ gleich' if abs(L_R-L)<0.01 else 'verschieden'}** "
+                   f"(Span L={L:.2f} m, Rapport L_R={L_R:.3f} m). Geschwindigkeitssprung ⇒ Register **rampt** "
+                   "(Integrator); e₁ sofort, e₂ nach τ, e₃ nach 2τ (Transport-Totzeit über den Span L).")
 
     with st.expander("🔗 Entkoppler", expanded=True):
-        decoupler = st.radio("Entkopplungs-Modus", ["ohne", "statisch", "dynamisch (Washout)"], index=2,
-                             help="ohne: u=v · statisch: konstantes κ (Zeitmittel, ohne Totzeit) · "
-                                  "dynamisch (Washout): kompensiert den Nachbar-Befehl **totzeitrichtig** "
-                                  "(um τ bzw. 2τ versetzt) — die transportkorrekte Washout-Entkopplung; "
-                                  "macht die drei Kanäle exakt unabhängig.")
-        decoupler = {"ohne": "ohne", "statisch": "statisch", "dynamisch (Washout)": "laufzeit"}[decoupler]
+        decoupler = st.radio("Entkopplungs-Modus", ["ohne", "dynamisch (Washout)"], index=1,
+                             help="ohne: u=v · dynamisch (Washout): kompensiert den Nachbar-Befehl "
+                                  "**totzeitrichtig** (um τ bzw. 2τ versetzt) — die transportkorrekte "
+                                  "Washout-Entkopplung; macht die drei Kanäle exakt unabhängig.")
+        decoupler = {"ohne": "ohne", "dynamisch (Washout)": "laufzeit"}[decoupler]
 
     with st.expander("🎚️ Regler", expanded=True):
         control_on = st.toggle("Regler aktiv", value=True)
-        controller = st.radio("Reglertyp", ["PI", "Smith-PI"], horizontal=True,
-            help="PI: rapportgetaktet, totzeitbegrenzt (ωc·Tt≲0,5). Smith-PI: Totzeitkompensator — "
-                 "stellt zwischen den Marken über das Modell (Prädiktion) fein nach → höhere "
-                 "Bandbreite, schnelleres Ausregeln (PDF Kap. 11).")
-        controller = {"PI": "PI", "Smith-PI": "Smith"}[controller]
-        wc, phiR, zeta, wn = 1.5, 50, 0.8, 3.0          # Defaults
+        controller = st.radio("Reglertyp", ["PI", "Smith-PI", "Kalman-DOB"], horizontal=True,
+            help="PI: rapportgetaktet, totzeitbegrenzt (φR+ωc·Tt<90°). "
+                 "Smith-PI: Totzeitkompensator, stellt zwischen den Marken über die Prädiktion fein nach. "
+                 "Kalman-DOB: P-Regler, dessen I-Anteil durch einen Kalman-Störbeobachter ersetzt wird — "
+                 "die Störgeschwindigkeit wird geschätzt und vorgesteuert (kein Integrator-Phasenverzug).")
+        controller = {"PI": "PI", "Smith-PI": "Smith", "Kalman-DOB": "Kalman"}[controller]
+        # Defaults (werden je nach Reglertyp ueberschrieben)
+        wc, phiR, zeta, wn = 1.5, 50, 0.8, 3.0
+        kf_wcl, kf_lam = 2.0, 1.0
         if controller == "Smith":
             zeta = st.slider("Dämpfung ζ", 0.5, 1.2, 0.8, 0.05)
             wn = st.slider("Eigenfrequenz ωn [rad/s]", 1.0, 5.0, 3.0, 0.1,
@@ -459,12 +646,24 @@ with st.sidebar:
             c1, c2, c3 = st.columns(3)
             c1.metric("Kp", f"{_Kp:.2f}"); c2.metric("Ti [s]", f"{_Ti:.2f}")
             c3.metric("ωn·Tt", f"{wn*L/v0:.2f}")
+        elif controller == "Kalman":
+            kf_wcl = st.slider("Regelbandbreite ω_cl [rad/s]  (= Kp)", 0.5, 4.0, 2.0, 0.1,
+                help="Nominelle Schleifenbandbreite des P-Anteils (Zeitkonstante ≈ 1/ω_cl auf dem Integrator).")
+            kf_lam = st.slider("Störbeobachter-Reaktion λ", 0.2, 5.0, 1.0, 0.1,
+                help="Skaliert das Prozessrauschen q_d der geschätzten Störung: klein = glatt/träge, "
+                     "groß = schnell, aber rauschempfindlicher (~Deadbeat ab λ≈3).")
+            c1, c2 = st.columns(2)
+            c1.metric("Kp = ω_cl", f"{kf_wcl:.2f}")
+            c2.metric("I-Anteil", "→ Störbeobachter")
+            st.caption("Der Kalman-Filter schätzt **[e, d]** je Kanal; die Störgeschwindigkeit **d** wird "
+                       "vorgesteuert (**−d̂**) und ersetzt so den I-Anteil. Ergebnis unten im Tab «Regelkreis».")
         else:
             wc = st.slider("Durchtrittsfrequenz ωc [rad/s]", 0.5, 4.0, 1.5, 0.1)
             phiR = st.slider("Phasenrand φR [°]", 30, 75, 50, 1)
             _Kp, _Ti = pi_design(wc, phiR, L / v0)
             if _Kp is None:
-                st.error("φR + ωc·Tt ≥ 90° — Phasenrand nicht erreichbar. ωc senken oder φR erhöhen.")
+                st.error("φR + ωc·Tt ≥ 90° — Phasenrand nicht erreichbar. ωc senken oder φR erhöhen "
+                         "(oder Reglertyp **Smith-PI** wählen).")
             else:
                 c1, c2, c3 = st.columns(3)
                 c1.metric("Kp", f"{_Kp:.2f}"); c2.metric("Ti [s]", f"{_Ti:.2f}")
@@ -495,6 +694,12 @@ with st.sidebar:
                                    "Der Integrator macht daraus eine Registerstreuung — der PI kämpft dagegen.")
         seed = st.number_input("Seed", 0, 9999, 42, 1, disabled=not noise_on)
 
+    with st.expander("🎯 Toleranzband & Anzeige", expanded=True):
+        TOL_UM = st.slider("Registertoleranz ± [µm]", 5, 200, 50, 5,
+                           help="Transparentes Band um e=0. Zeigt an, wann der Registerfehler innerhalb der "
+                                "Toleranz liegt; steuert auch die Ausregelzeit-Kennzahl (Zeit bis |e| dauerhaft "
+                                "im Band bleibt). Gilt für Regelkreis- und Live-Plot.")
+
     with st.expander("🎬 Szenario & Numerik", expanded=False):
         e1_0 = st.slider("Anfangsfehler e1(0) [µm]", -300, 300, 0, 10)
         e2_0 = st.slider("Anfangsfehler e2(0) [µm]", -300, 300, 0, 10)
@@ -502,23 +707,24 @@ with st.sidebar:
         t_end = st.slider("Simulationszeit [s]", 2.0, 30.0, 12.0, 1.0)
         dt = st.select_slider("Zeitschritt dt [s]", [2e-3, 1e-3, 5e-4], value=1e-3)
 
-cfg = dict(v0=v0, L=L, decoupler=decoupler, control_on=control_on, wc=wc, phiR=phiR,
+cfg = dict(v0=v0, L=L, L_R=L_R, decoupler=decoupler, control_on=control_on, wc=wc, phiR=phiR,
            dist_type=dist_type, dist_zone=dist_zone, dist_amp=dist_amp, dist_t0=dist_t0,
            dist_dur=dist_dur, noise_on=noise_on, noise_mms=noise_mms, seed=int(seed),
            e0_um=(e1_0, e2_0, e3_0), t_end=t_end, dt=dt,
            cmd_amp=(cmd_amp if cmd_on else 0.0), cmd_zone=cmd_zone, cmd_t0=cmd_t0,
-           controller=controller, zeta=zeta, wn=wn)
+           controller=controller, zeta=zeta, wn=wn, kf_wcl=kf_wcl, kf_lam=kf_lam)
 
 # ---------------------------- Maschinen-Animation (oben) --------------------------
 with st.expander("🏭 Maschinen-Animation — 4 Druckwerke, Bahn, Druckmarken & Sensoren", expanded=True):
-    components.html(machine_animation_html(v0, L, decoupler), height=345, scrolling=False)
+    components.html(machine_animation_html(v0, L, L_R, decoupler), height=345, scrolling=False)
     st.caption("Die Bahn läuft mit der eingestellten Geschwindigkeit; Druck- und Gegendruckzylinder "
                "rotieren synchron. Pro Rapport trägt die Bahn eine Druckmarke — der Sensor jedes Werks "
                "blinkt grün, wenn eine Marke seinen Strahl kreuzt. Ändere `v` links → die Animation wird schneller.")
 
 # ---------------------------- Tabs ------------------------------------------------
-tab_loop, tab_live, tab_dec, tab_wo, tab_help = st.tabs(
-    ["🎛️ Regelkreis", "📡 Live-Betrieb", "🔗 Entkopplung", "〰️ Washout-Theorie", "📖 Theorie & Hilfe"])
+tab_loop, tab_live, tab_ramp, tab_dec, tab_wo, tab_help = st.tabs(
+    ["🎛️ Regelkreis", "📡 Live-Betrieb", "🚀 Hochlauf-Vergleich", "🔗 Entkopplung",
+     "〰️ Washout-Theorie", "📖 Theorie & Hilfe"])
 
 # ====================  TAB 1: Regelkreis (Hauptsimulation)  ========================
 with tab_loop:
@@ -540,17 +746,17 @@ with tab_loop:
     k2.metric("max |e| [µm]", f"{pk.max():.0f}",
               delta=f"e{int(np.argmax(pk))+1}", delta_color="off")
     k3.metric("RMS e (alle) [µm]", f"{np.sqrt((E**2).mean())*1e6:.1f}")
-    k4.metric("Ausregelzeit (±50µm)", f"{max(settle):.1f} s")
+    k4.metric(f"Ausregelzeit (±{TOL_UM:.0f}µm)", f"{max(settle):.1f} s")
 
     fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.06,
                         row_heights=[0.46, 0.27, 0.27],
                         subplot_titles=(
                             "Registerfehler e₁, e₂, e₃ (t) — kontinuierlich, alle Zonen gekoppelt",
-                            "PI-Regler-Ausgänge v₁, v₂, v₃ (ZOH-Treppen)",
+                            "Regler-Ausgänge v₁, v₂, v₃ (ZOH-Treppen)",
                             "Entkoppler-/Achs-Stellgrößen u₁, u₂, u₃ (ZOH-Treppen)"))
-    # Toleranzband
-    fig.add_hrect(y0=-TOL_UM, y1=TOL_UM, fillcolor="rgba(40,180,99,0.10)", line_width=0, row=1, col=1)
-    fig.add_hline(y=0, line_color="#888", line_dash="dot", row=1, col=1)
+    # Toleranzband (± TOL_UM, transparent grün) — zeigt, wann der Fehler in der Toleranz liegt
+    add_tol_band(fig, TOL_UM, row=1)
+    add_hline_sp(fig, 0, row=1, color="#888", dash="dot")
     for j in range(3):
         fig.add_trace(go.Scatter(x=t, y=E[j]*1e6, mode="lines", name=f"e{j+1}",
                       line=dict(color=COL_E[j], width=2.6)), row=1, col=1)
@@ -562,8 +768,7 @@ with tab_loop:
                       line=dict(color=COL_U[k], width=1.7, shape="hv")), row=3, col=1)
     # Stoerungsmarkierung
     if cfg["dist_type"] != "keine":
-        fig.add_vline(x=cfg["dist_t0"], line_dash="dot", line_color="#E67E22",
-                      annotation_text="Störung", annotation_position="top", row=1, col=1)
+        add_vline_sp(fig, cfg["dist_t0"], row=1, color="#E67E22", text="Störung")
     fig.update_yaxes(title_text="e_j [µm]", row=1, col=1)
     fig.update_yaxes(title_text="v_k [mm/s]", row=2, col=1)
     fig.update_yaxes(title_text="u_k [mm/s]", row=3, col=1)
@@ -578,16 +783,48 @@ with tab_loop:
         cc[j].metric(f"e{j+1}: Spitze / RMS / Endwert [µm]",
                      f"{pk[j]:.0f} / {rms[j]:.0f} / {E[j,-1]*1e6:+.0f}")
 
+    # --- Kalman-Störbeobachter: geschätzte Störung d̂ vs. wahre Störung d ---
+    if cfg["controller"] == "Kalman" and cfg["control_on"]:
+        Dhat, Dtrue = res["Dhat"], res["D"]
+        figk = make_subplots(rows=1, cols=2, horizontal_spacing=0.1,
+                             subplot_titles=("Geschätzte Störgeschwindigkeit d̂ (Beobachter) vs. wahre Störung d",
+                                             "Entrauschter Schätzfehler ê − e (Kalman-Innovation)"))
+        for j in range(3):
+            figk.add_trace(go.Scatter(x=t, y=Dhat[j]*1e3, mode="lines", name=f"d̂{j+1}",
+                           line=dict(color=COL_E[j], width=2.2)), row=1, col=1)
+        for j in range(3):
+            if np.any(Dtrue[j] != 0):
+                figk.add_trace(go.Scatter(x=t, y=Dtrue[j]*1e3, mode="lines", name=f"d{j+1} (wahr)",
+                               line=dict(color=COL_E[j], width=1.3, dash="dot")), row=1, col=1)
+        for j in range(3):
+            figk.add_trace(go.Scatter(x=t, y=(res["Ehat"][j]-E[j])*1e6, mode="lines",
+                           name=f"ê−e ({j+1})", showlegend=False,
+                           line=dict(color=COL_U[j], width=1.4)), row=1, col=2)
+        add_hline_sp(figk, 0, row=1, color="#888", dash="dot")
+        figk.update_yaxes(title_text="d [mm/s]", row=1, col=1)
+        figk.update_yaxes(title_text="ê−e [µm]", row=1, col=2)
+        figk.update_xaxes(title_text="t [s]", row=1, col=1); figk.update_xaxes(title_text="t [s]", row=1, col=2)
+        figk.update_layout(template="plotly_white", height=340, hovermode="x unified",
+                           legend=dict(orientation="h", y=-0.25), margin=dict(l=55, r=15, t=45, b=40))
+        st.plotly_chart(figk, use_container_width=True)
+        st.caption("Der Störbeobachter zieht **d̂** (durchgezogen) an die wahre Störung **d** (gepunktet) heran; "
+                   "die Vorsteuerung **−d̂** ersetzt den I-Anteil und macht den stationären Fehler zu Null — "
+                   "**ohne** den Phasenverzug eines Integrators. Für **e₁** ist das Beobachtermodell exakt "
+                   "(reiner Integrator, keine Totzeit); für **e₂, e₃** wirkt die Transport-Totzeit als kleiner "
+                   "Schätzverzug, der stationär aber verschwindet.")
+
     _dt = cfg['dist_type']
+    ctrl_desc = {
+        "Smith": "**Smith-PI** (Totzeitkompensator, feine Stellung über Prädiktion)",
+        "Kalman":"**P-Regler + Kalman-Störbeobachter** (I-Anteil ersetzt durch Störschätzung −d̂)",
+    }.get(cfg['controller'], f"**rapportgetaktete PI** (Takt {res['T_s']*1000:.0f} ms)")
     st.info(
         f"**Was passiert hier?** Eine **{_dt}**-Störung ({cfg['dist_amp']:+.1f} mm/s auf Zone "
         f"{cfg['dist_zone']}) wirkt wie ein Stell-$\\Delta v$. Weil der Registerfehler ein **Integrator** "
         f"ist, **rampt** $e$ bei einem Sprung (ohne Regler). Die Störung erreicht $e_1$ sofort, $e_2$ erst "
         f"nach der **Totzeit** $\\tau=L/v={res['tau']*1000:.0f}$ ms, $e_3$ nach $2\\tau$ — echte "
-        f"Transport-Totzeit, Kaskade über **alle** Zonen. Der "
-        f"{'**Smith-PI** (Totzeitkompensator, feine Stellung über Prädiktion)' if cfg['controller']=='Smith' else f'**rapportgetaktete PI** (Takt {res['T_s']*1000:.0f} ms)'} "
-        f"regelt jeden Kanal aus; "
-        f"{'**dynamische (Washout-)Entkopplung** → drei unabhängige SISO-Schleifen' if cfg['decoupler']=='laufzeit' else '**statischer** Entkoppler (konstantes κ, ohne Totzeit) → Rest-Querkopplung' if cfg['decoupler']=='statisch' else '**ohne** Entkoppler → volle Querkopplung'}.")
+        f"Transport-Totzeit, Kaskade über **alle** Zonen. Der {ctrl_desc} regelt jeden Kanal aus; "
+        f"{'**dynamische (Washout-)Entkopplung** → drei unabhängige SISO-Schleifen' if cfg['decoupler']=='laufzeit' else '**ohne** Entkoppler → volle Querkopplung'}.")
 
 # ====================  TAB Live-Betrieb (fortwaehrend)  ===========================
 with tab_live:
@@ -597,9 +834,15 @@ with tab_live:
                "Entkoppler sind **im laufenden Betrieb** verstellbar. Störungen per Knopfdruck einbringen.")
 
     if "lsim" not in st.session_state:
-        st.session_state.lsim = LiveSim(L=L, kappa=cfg.get("kappa", 0.6))
+        st.session_state.lsim = LiveSim(L=L, L_R=L_R, kappa=cfg.get("kappa", 0.6))
+        st.session_state.lsim_geom = (L, L_R)
         st.session_state.lrun = False
         st.session_state.lwall = None
+        st.session_state.ldist_until = None
+    elif st.session_state.get("lsim_geom") != (L, L_R):
+        # Span/Durchmesser in der Sidebar geaendert -> Live-Sim mit neuer Geometrie frisch aufsetzen
+        st.session_state.lsim = LiveSim(L=L, L_R=L_R, kappa=cfg.get("kappa", 0.6))
+        st.session_state.lsim_geom = (L, L_R)
         st.session_state.ldist_until = None
     s = st.session_state.lsim
 
@@ -615,10 +858,10 @@ with tab_live:
                   f"t = {s.t:6.1f} s")
 
     c = st.columns(3)
-    c[0].slider("Liniengeschwindigkeit v [m/s]", 0.5, 6.0, 2.0, 0.1, key="lv_v",
+    c[0].slider("Liniengeschwindigkeit v [m/min]", 30, 360, 120, 5, key="lv_v",
                 help="Live verstellbar! Ändert Totzeit τ=L/v und Reglertakt T_s=L_R/v.")
-    c[1].selectbox("Entkoppler", ["ohne", "statisch", "dynamisch (Washout)"], index=2, key="lv_dec")
-    c[2].selectbox("Regler", ["aus", "PI", "Smith-PI"], index=2, key="lv_ctrl")
+    c[1].selectbox("Entkoppler", ["ohne", "dynamisch (Washout)"], index=1, key="lv_dec")
+    c[2].selectbox("Regler", ["aus", "PI", "Smith-PI", "Kalman-DOB"], index=2, key="lv_ctrl")
 
     cp = st.columns(3)
     if st.session_state.lv_ctrl == "Smith-PI":
@@ -627,6 +870,9 @@ with tab_live:
     elif st.session_state.lv_ctrl == "PI":
         cp[0].slider("ωc [rad/s]", 0.5, 4.0, 1.5, 0.1, key="lv_wc")
         cp[1].slider("φR [°]", 30, 75, 50, 1, key="lv_phiR")
+    elif st.session_state.lv_ctrl == "Kalman-DOB":
+        cp[0].slider("ω_cl [rad/s] (=Kp)", 0.5, 4.0, 2.0, 0.1, key="lv_wcl")
+        cp[1].slider("Beobachter λ", 0.2, 5.0, 1.0, 0.1, key="lv_lam")
     cp[2].slider("Prozessrauschen σ [mm/s]", 0.0, 0.4, 0.0, 0.02, key="lv_noise")
 
     d = st.columns([1, 1, 1.3, 1.3, 1.3])
@@ -650,22 +896,27 @@ with tab_live:
         dtw = now - st.session_state.lwall
         st.session_state.lwall = now
         if st.session_state.lrun:
-            v = st.session_state.lv_v
-            ctrl = {"aus": "aus", "PI": "PI", "Smith-PI": "Smith"}[st.session_state.lv_ctrl]
+            v = st.session_state.lv_v / 60.0             # m/min -> m/s (intern)
+            ctrl = {"aus": "aus", "PI": "PI",
+                    "Smith-PI": "Smith", "Kalman-DOB": "Kalman"}[st.session_state.lv_ctrl]
+            kf_lam = 1.0
             if ctrl == "Smith":
                 Kp, Ti = smith_design(st.session_state.lv_zeta, st.session_state.lv_wn)
             elif ctrl == "PI":
                 Kp, Ti = pi_design(st.session_state.lv_wc, st.session_state.lv_phiR, L / v)
                 if Kp is None:
                     Kp, Ti = 0.0, 1.0
+            elif ctrl == "Kalman":
+                Kp, Ti = st.session_state.lv_wcl, np.inf
+                kf_lam = st.session_state.lv_lam
             else:
                 Kp, Ti = 1.0, 1.0
-            dec = {"ohne": "ohne", "statisch": "statisch", "dynamisch (Washout)": "laufzeit"}[st.session_state.lv_dec]
+            dec = {"ohne": "ohne", "dynamisch (Washout)": "laufzeit"}[st.session_state.lv_dec]
             nz = st.session_state.lv_noise * 1e-3
             if st.session_state.ldist_until is not None and s.t >= st.session_state.ldist_until:
                 s.dist = np.zeros(3); st.session_state.ldist_until = None
-            p = dict(v_line=v, controller=ctrl, Kp=Kp, Ti=Ti, control_on=(ctrl != "aus"),
-                     decoupler=dec, cmd=np.zeros(3), noise_sig=nz)
+            p = dict(v_line=v, controller=ctrl, Kp=Kp, Ti=Ti, kf_lam=kf_lam,
+                     control_on=(ctrl != "aus"), decoupler=dec, cmd=np.zeros(3), noise_sig=nz)
             s.advance(min(dtw * st.session_state.lv_speed, 0.4), p)
 
         if len(s.h_t) < 2:
@@ -679,16 +930,16 @@ with tab_live:
                             row_heights=[0.5, 0.27, 0.23],
                             subplot_titles=("Registerfehler e₁, e₂, e₃ [µm]",
                                             "Achs-Stellgrößen u₁, u₂, u₃ [mm/s]",
-                                            "Liniengeschwindigkeit v [m/s]"))
-        fig.add_hrect(y0=-TOL_UM, y1=TOL_UM, fillcolor="rgba(40,180,99,0.10)", line_width=0, row=1, col=1)
-        fig.add_hline(y=0, line_color="#888", line_dash="dot", row=1, col=1)
+                                            "Liniengeschwindigkeit v [m/min]"))
+        add_tol_band(fig, TOL_UM, row=1)
+        add_hline_sp(fig, 0, row=1, color="#888", dash="dot")
         for j in range(3):
             fig.add_trace(go.Scatter(x=t, y=E[j], mode="lines", name=f"e{j+1}",
                           line=dict(color=COL_E[j], width=2.2)), row=1, col=1)
         for k in range(3):
             fig.add_trace(go.Scatter(x=t, y=U[k], mode="lines", name=f"u{k+1}", showlegend=False,
                           line=dict(color=COL_U[k], width=1.6)), row=2, col=1)
-        fig.add_trace(go.Scatter(x=t, y=vh, mode="lines", name="v", showlegend=False,
+        fig.add_trace(go.Scatter(x=t, y=vh*60, mode="lines", name="v", showlegend=False,
                       line=dict(color="#E67E22", width=2)), row=3, col=1)
         fig.update_xaxes(range=[t0, t[-1] + 0.1], row=3, col=1, title_text="Zeit t [s]")
         fig.update_yaxes(title_text="e [µm]", row=1, col=1)
@@ -698,12 +949,131 @@ with tab_live:
         st.plotly_chart(fig, use_container_width=True)
         emax = np.abs(np.array(s.h_e)[-1]) * 1e6
         m = st.columns(4)
-        m[0].metric("v aktuell", f"{vh[-1]:.1f} m/s")
+        m[0].metric("v aktuell", f"{vh[-1]*60:.0f} m/min")
         m[1].metric("Totzeit τ=L/v", f"{L/vh[-1]*1000:.0f} ms")
         m[2].metric("|e| aktuell [µm]", f"{emax.max():.0f}")
-        m[3].metric("Regler", st.session_state.lv_ctrl)
+        if st.session_state.lv_ctrl == "Kalman-DOB":
+            m[3].metric("Störschätzung d̂ [mm/s]", f"{s.d_hat[st.session_state.lv_dz-1]*1e3:+.2f}",
+                        help="Vom Kalman-Störbeobachter geschätzte Störgeschwindigkeit der Stör-Zone "
+                             "(wird als −d̂ vorgesteuert und ersetzt den I-Anteil).")
+        else:
+            m[3].metric("Regler", st.session_state.lv_ctrl)
 
     live_panel()
+
+# ====================  TAB Hochlauf-Vergleich  ===================================
+with tab_ramp:
+    st.subheader("Hochlauf: Bahngeschwindigkeit rampt auf den Endwert — welcher Regler hält das Register?")
+    st.caption("Beim Beschleunigen erzeugt die endliche **Achs-Nachführung** einen Registerfehler ∝ **dv/dt** "
+               "(Beschleunigungsstörung). Der Hochlauf läuft auf dem **längenbasierten** Modell — die Totzeit "
+               "τ=L/v folgt der Geschwindigkeit live. Alle drei Regler fahren **denselben** Hochlauf; die "
+               "Reglerparameter stammen aus der Sidebar (der PI wird drehzahlgeführt).")
+
+    rq = st.columns(4)
+    v0_mmin = rq[0].slider("Start v [m/min]", 30, 300, 60, 5, key="rmp_v0")
+    ve_mmin = rq[1].slider("Endwert v [m/min]", 60, 360, 300, 5, key="rmp_ve",
+                           help="Zielgeschwindigkeit, auf die hochgerampt wird.")
+    t_ramp  = rq[2].slider("Rampenzeit [s]", 0.5, 10.0, 4.0, 0.5, key="rmp_tr",
+                           help="Dauer der Rampe — bleibt bei jeder Glättung erhalten.")
+    k_acc_mm = rq[3].slider("Achs-Nachführfehler [mm/s pro m/s²]", 0.0, 3.0, 1.0, 0.1, key="rmp_ka",
+                            help="Beschleunigungsstörung d = k·(dv/dt) je Achse. 0 = ideale Nachführung (kein Fehler).")
+
+    rq2 = st.columns([2, 1.4, 2.6])
+    smooth = rq2[0].slider("Rampen-Glättung", 0.0, 1.0, 0.0, 0.05, key="rmp_smooth",
+                           help="0 = lineare Rampe (scharfe Ecken, Beschleunigung springt). "
+                                "1 = S-Kurve (Ecken verschliffen, Beschleunigung startet/endet weich). "
+                                "Dauer bleibt gleich → höhere Spitzenbeschleunigung bei mehr Glättung.")
+    ff_on = rq2[1].toggle("Vorsteuerung", value=False, key="rmp_ff",
+                          help="Beschleunigungs-Vorsteuerung: die (bekannte) Störung −k·a wird direkt "
+                               "aufgeschaltet → hebt den Registerfehler auf, bevor er entsteht (FF + Feedback).")
+
+    t_hold = 1.0
+    v_start = v0_mmin / 60.0; v_end = ve_mmin / 60.0
+    a_ramp = (v_end - v_start) / t_ramp
+    a_peak = a_ramp * (1.0 + 0.5 * smooth)               # Smoothstep: Spitze = a_lin*(1+0.5s)
+    d_peak = abs(k_acc_mm * 1e-3 * a_peak) * 1e3         # Störspitze [mm/s]
+    rq2[2].caption(f"v: **{v0_mmin} → {ve_mmin} m/min** in {t_ramp:.1f} s"
+                   f"{' (linear)' if smooth == 0 else ' (S-Kurve, Ecken verschliffen)'}  ·  "
+                   f"Spitzenbeschleunigung a = **{a_peak:.2f} m/s²**  ·  Störspitze ≈ **{d_peak:.2f} mm/s**"
+                   f"{'  ·  Vorsteuerung **EIN**' if ff_on else ''}.")
+    dec_ramp = st.radio("Entkoppler", ["dynamisch (Washout)", "ohne"], index=0, horizontal=True, key="rmp_dec")
+    dec_int = {"dynamisch (Washout)": "laufzeit", "ohne": "ohne"}[dec_ramp]
+    t_end = t_hold + t_ramp + 5.0
+
+    @st.cache_data(show_spinner="Hochlauf wird für PI · Smith-PI · Kalman-DOB gerechnet …")
+    def _run_ramp_all(L, L_R, kappa, v_start, v_end, t_hold, t_ramp, t_end, k_acc, dec,
+                      wc, phiR, zeta, wn, wcl, kf_lam, smooth, ff_on):
+        out = {}
+        for name, ctrl in [("PI", "PI"), ("Smith-PI", "Smith"), ("Kalman-DOB", "Kalman")]:
+            out[name] = simulate_ramp(ctrl, L, L_R, kappa, v_start, v_end, t_hold, t_ramp, t_end,
+                                      k_acc, dec, wc, phiR, zeta, wn, wcl, kf_lam, smooth, ff_on)
+        return out
+
+    RES = _run_ramp_all(L, L_R, cfg.get("kappa", 0.6), v_start, v_end, t_hold, t_ramp, t_end,
+                        k_acc_mm * 1e-3, dec_int, wc, phiR, zeta, wn, kf_wcl, kf_lam, smooth, ff_on)
+    CCTRL = {"PI": "#2E86C1", "Smith-PI": "#E67E22", "Kalman-DOB": "#117A65"}
+
+    # Kennzahlen je Regler (max|e| über die Zonen)
+    t_ramp_end = t_hold + t_ramp
+    rows = []
+    for name, (T, E, V) in RES.items():
+        maxe = np.abs(E).max(axis=0)
+        within = maxe * 1e6 <= TOL_UM
+        idx = np.where(~within & (T >= t_hold))[0]
+        tset = (T[idx[-1]] - t_ramp_end) if len(idx) else 0.0
+        rows.append(dict(name=name, peak=maxe.max() * 1e6, rms=np.sqrt((E**2).mean()) * 1e6,
+                         tset=max(0.0, tset), fin=maxe[-1] * 1e6))
+    best = min(rows, key=lambda r: r["rms"])["name"]     # bester = kleinster RMS über den Hochlauf
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.09, row_heights=[0.68, 0.32],
+                        subplot_titles=("Registerfehler max|eⱼ| je Regler [µm] — kleiner = besser",
+                                        "Bahngeschwindigkeit v(t) [m/min]"))
+    add_tol_band(fig, TOL_UM, row=1)
+    add_hline_sp(fig, 0, row=1, color="#888", dash="dot")
+    add_vline_sp(fig, t_ramp_end, row=1, color="#888", text="Rampe endet")
+    for name, (T, E, V) in RES.items():
+        maxe = np.abs(E).max(axis=0) * 1e6
+        fig.add_trace(go.Scatter(x=T, y=maxe, mode="lines", name=name + (" 🏆" if name == best else ""),
+                      line=dict(color=CCTRL[name], width=2.6)), row=1, col=1)
+    Tv, _, Vv = RES["PI"]
+    fig.add_trace(go.Scatter(x=Tv, y=Vv * 60, mode="lines", name="v", showlegend=False,
+                  line=dict(color="#7f8c8d", width=2)), row=2, col=1)
+    fig.update_yaxes(title_text="max|e| [µm]", row=1, col=1)
+    fig.update_yaxes(title_text="v [m/min]", row=2, col=1)
+    fig.update_xaxes(title_text="Zeit t [s]", row=2, col=1)
+    fig.update_layout(template="plotly_white", height=560, hovermode="x unified",
+                      legend=dict(orientation="h", y=-0.04), margin=dict(l=60, r=20, t=45, b=40))
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown(f"### 🏆 Beste Lösung für diesen Hochlauf: **{best}**  *(kleinster RMS-Registerfehler)*")
+    cols = st.columns(3)
+    for col, r in zip(cols, rows):
+        with col:
+            star = "🏆 " if r["name"] == best else ""
+            col.markdown(f"<span style='color:{CCTRL[r['name']]};font-weight:700'>{star}{r['name']}</span>",
+                         unsafe_allow_html=True)
+            col.metric("Spitze max|e| [µm]", f"{r['peak']:.0f}")
+            col.metric("RMS über Hochlauf [µm]", f"{r['rms']:.1f}")
+            col.metric(f"Ausregeln nach Rampe (±{TOL_UM:.0f}µm)", f"{r['tset']:.2f} s")
+
+    ff_hint = ("\n\n**Vorsteuerung EIN:** die bekannte Beschleunigungsstörung wird als $-k\\,a$ direkt "
+               "aufgeschaltet und **hebt den Fehler nahezu auf**, bevor die Rückführung überhaupt reagieren "
+               "muss — der Reglertyp wird zweitrangig. Das ist das Prinzip **Feedforward + Feedback**: die "
+               "Vorsteuerung erledigt den bekannten Anteil, die Rückführung nur den Rest." if ff_on else
+               "\n\n**Tipp:** Schalte die **Vorsteuerung** ein — sie kennt das Rampenprofil und kompensiert die "
+               "Beschleunigungsstörung, bevor sie zum Registerfehler wird.")
+    sm_hint = ("  Die **Glättung** verschleift die Ecken des Geschwindigkeitsprofils (S-Kurve): die "
+               "Beschleunigung springt nicht mehr, sondern startet/endet weich — **gleiche Rampendauer**, dafür "
+               "höhere Spitzenbeschleunigung (der Registerfehler wird glatter, seine Spitze aber nicht kleiner).")
+    st.info(
+        "**Warum entsteht der Fehler?** Während der Beschleunigung wirkt eine "
+        "Störgeschwindigkeit ($d=k\\cdot a$) auf die Achsen — der Integrator macht daraus einen "
+        "aufsteigenden Registerfehler, bis der Regler ihn ausgleicht. Endet die Rampe, verschwindet die "
+        "Störung wieder (zweiter Ausschlag). **Ohne** Regler liefe $e$ voll weg." + sm_hint + "\n\n"
+        "**Was man sieht (ohne Vorsteuerung):** Der **Smith-Prädiktor** hält die kleinste Spitze (sein Modell "
+        "folgt der Totzeit $\\tau=L/v$ live), der **Kalman-DOB** regelt am schnellsten aus (er **schätzt** die "
+        "Beschleunigungsstörung und steuert sie vor), der **PI** ist durch die Totzeit bandbreitenbegrenzt und "
+        "braucht am längsten." + ff_hint)
 
 # ====================  TAB 2: Entkopplung (v->e Map)  =============================
 with tab_dec:
@@ -723,9 +1093,9 @@ with tab_dec:
             M[:, col] = np.abs(r["E"]).max(axis=1) * 1e6      # Spitzenwerte je Feld
         return M
 
-    names = {"ohne": "ohne", "statisch": "statisch", "laufzeit": "dynamisch (Washout)"}
-    cde = st.columns(3)
-    for col, mode in zip(cde, ["ohne", "statisch", "laufzeit"]):
+    names = {"ohne": "ohne", "laufzeit": "dynamisch (Washout)"}
+    cde = st.columns(2)
+    for col, mode in zip(cde, ["ohne", "laufzeit"]):
         M = vmap(mode)
         off = np.abs(M - np.diag(np.diag(M))).max()
         with col:
@@ -736,8 +1106,8 @@ with tab_dec:
 
     st.divider()
     st.subheader("Zeitverlauf: Befehl nur auf Achse 1 — reagieren die Nachbarn?")
-    cmode = st.radio("Entkoppler", ["ohne", "statisch", "laufzeit"], index=2, horizontal=True,
-                     format_func=lambda m: {"ohne":"ohne","statisch":"statisch","laufzeit":"dynamisch (Washout)"}[m],
+    cmode = st.radio("Entkoppler", ["ohne", "laufzeit"], index=1, horizontal=True,
+                     format_func=lambda m: {"ohne":"ohne","laufzeit":"dynamisch (Washout)"}[m],
                      key="dec_time_mode")
     c2 = dict(cfg); c2.update(control_on=False, decoupler=cmode, noise_on=False,
                               dist_type="keine", cmd_zone=1, cmd_amp=1.0, cmd_t0=0.3,
@@ -754,8 +1124,8 @@ with tab_dec:
                        legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(figd, use_container_width=True)
     st.caption("Achse-1-Befehl rampt $e_1$ (Integrator). **ohne**: $e_2,e_3$ rampen mit (volle Kaskade, "
-               "totzeitversetzt). **statisch**: konstantes κ ohne Totzeit ⇒ Rest-Querkopplung. "
-               "**dynamisch (Washout)**: Nachbar-Befehle totzeitrichtig verzögert ⇒ $e_2\\equiv e_3\\equiv 0$ (exakt).")
+               "totzeitversetzt). **dynamisch (Washout)**: Nachbar-Befehle totzeitrichtig verzögert "
+               "⇒ $e_2\\equiv e_3\\equiv 0$ (exakt).")
 
 # ====================  TAB 3: Washout-Theorie  ===================================
 with tab_wo:
@@ -780,10 +1150,15 @@ $\kappa = 1-e^{-T_t/\tau_w}$ ist nur das **Zeitmittel** der wahren Kopplung übe
                                          "Sprungantwort des Koppelpfads −e^(−t/τw)"))
     fig1.add_trace(go.Scatter(x=w, y=magW, mode="lines", line=dict(color="#117A65", width=3),
                    name="|W|"), row=1, col=1)
-    fig1.add_hline(y=kap, line_dash="dash", line_color="#8E44AD", row=1, col=1,
-                   annotation_text=f"κ={kap:.2f}")
-    fig1.add_vline(x=w_Tt, line_dash="dot", line_color="#bbb", row=1, col=1,
-                   annotation_text="ω=1/Tt")
+    # (Subplot (1,1): x=log-Achse -> vline-x als log10; hline auf linearer y-Achse)
+    fig1.add_shape(type="line", xref="x domain", yref="y", x0=0, x1=1, y0=kap, y1=kap,
+                   line=dict(color="#8E44AD", dash="dash", width=1.5))
+    fig1.add_annotation(xref="x domain", yref="y", x=1.0, y=kap, text=f"κ={kap:.2f}", showarrow=False,
+                        font=dict(color="#8E44AD", size=11), xanchor="right", yanchor="bottom")
+    fig1.add_shape(type="line", xref="x", yref="y domain", x0=np.log10(w_Tt), x1=np.log10(w_Tt),
+                   y0=0, y1=1, line=dict(color="#bbb", dash="dot", width=1))
+    fig1.add_annotation(xref="x", yref="y domain", x=np.log10(w_Tt), y=1.0, text="ω=1/Tt", showarrow=False,
+                        font=dict(color="#888", size=11), xanchor="left", yanchor="top")
     fig1.update_xaxes(type="log", title_text="ω [rad/s]", row=1, col=1)
     fig1.update_yaxes(title_text="|W|", range=[0, 1.05], row=1, col=1)
     ts = np.linspace(0, 4*tau_w, 300)
@@ -797,10 +1172,10 @@ $\kappa = 1-e^{-T_t/\tau_w}$ ist nur das **Zeitmittel** der wahren Kopplung übe
     st.plotly_chart(fig1, use_container_width=True)
 
     st.divider()
-    st.subheader("Der entscheidende Effekt: statisch kann schlechter sein als nichts")
+    st.subheader("Der Washout hält das Folgefeld ruhig — bei jeder Korrekturgeschwindigkeit")
     st.markdown(
         "Werk 1 fährt eine **200-µm-Korrektur**, Feld 2 ist PI-geregelt. Stelle die Korrekturdauer "
-        "von langsam (≫Tt) bis schnell (∼Tt) ein:")
+        "von langsam (≫Tt) bis schnell (∼Tt) ein und vergleiche **ohne Entkopplung** mit dem **Washout**:")
     Tc = st.slider("Korrekturdauer Tc [s]", 0.2, 4.0, 3.0, 0.1, key="wo_tc")
     # Mini-Sim: Folgefeld e2 bei 200um-Korrektur v1 (raised cosine), Feld2 PI
     def follow(Tc, mode):
@@ -812,8 +1187,13 @@ $\kappa = 1-e^{-T_t/\tau_w}$ ist nur das **Zeitmittel** der wahren Kopplung übe
         lp = 0.0; Wv1 = np.zeros(n)
         for i in range(n):
             lp = a*lp + (1-a)*v1[i]; Wv1[i] = v1[i]-lp
-        inj = {"ohne": 0*v1, "statisch": kap*v1, "washout": Wv1}[mode]
-        Kp, Ti = pi_design(2.0, 50, Ttf); Nd = int(round(Ttf/dt2))
+        inj = {"ohne": 0*v1, "washout": Wv1}[mode]
+        wc_f = 2.0; Kp, Ti = pi_design(wc_f, 50, Ttf)          # bei grosser Totzeit ωc absenken, bis auslegbar
+        while Kp is None and wc_f > 0.2:
+            wc_f *= 0.8; Kp, Ti = pi_design(wc_f, 50, Ttf)
+        if Kp is None:
+            Kp, Ti = 0.2, 5.0
+        Nd = int(round(Ttf/dt2))
         e2 = np.zeros(n); I = 0.0; u2 = np.zeros(n)
         for i in range(n):
             I += e2[i]*dt2; vv = -Kp*(e2[i]+I/Ti); u2[i] = vv+inj[i]
@@ -823,7 +1203,7 @@ $\kappa = 1-e^{-T_t/\tau_w}$ ist nur das **Zeitmittel** der wahren Kopplung übe
                 e2[i+1] = e2[i] + (ud-wd)*dt2
         return tt, e2
     figf = go.Figure()
-    for mode, col in zip(["ohne", "statisch", "washout"], ["#C0392B", "#8E44AD", "#117A65"]):
+    for mode, col in zip(["ohne", "washout"], ["#C0392B", "#117A65"]):
         tt, e2 = follow(Tc, mode)
         pk = e2[np.argmax(np.abs(e2))]*1e6
         figf.add_trace(go.Scatter(x=tt, y=e2*1e6, mode="lines", name=f"{mode} (Spitze {pk:+.0f}µm)",
@@ -831,7 +1211,7 @@ $\kappa = 1-e^{-T_t/\tau_w}$ ist nur das **Zeitmittel** der wahren Kopplung übe
     figf.add_hline(y=0, line_color="#888", line_dash="dot")
     figf.update_layout(template="plotly_white", height=380, hovermode="x unified",
                        xaxis_title="t [s]", yaxis_title="Folgefeld e₂ [µm]",
-                       title=f"Korrekturdauer Tc={Tc:.1f}s  ({'langsam ⇒ statisch überkompensiert' if Tc>1.5 else 'schnell ⇒ κ unterkompensiert'})",
+                       title=f"Korrekturdauer Tc={Tc:.1f}s — Washout hält e₂≈0 (totzeitrichtig), ohne Entkopplung driftet das Folgefeld",
                        legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(figf, use_container_width=True)
 
@@ -857,10 +1237,20 @@ $$e_j(t) = \varphi_{j+1}(t) - \varphi_j(t-\tau) + \kappa\,e_{j-1}(t-\tau),\qquad
 ### 2) Warum Totzeit alles bestimmt
 Die Korrektur wirkt erst nach $\tau$. Das begrenzt die Regelbandbreite auf $\omega_c\tau \lesssim 0{,}5$.
 
-### 3) Zeitdiskreter Regler — PI und Smith-Prädiktor
+**Totzeit τ und Reglertakt T_s sind zwei verschiedene Größen:**
+- $\tau = L/v$ folgt aus der **Spanlänge** $L$ (freier Bahnweg zwischen den Druckwerken) — die
+  Transport-Totzeit, welche die erreichbare Bandbreite begrenzt.
+- $T_s = L_R/v$ folgt aus der **Rapportlänge** $L_R = \pi D$ (Umfang der Druckwalze, 1 Marke je Umdrehung) —
+  der Abtast-/Stelltakt des Reglers (Zero-Order-Hold).
+
+$L$ und $D$ sind links getrennt einstellbar, daher können $\tau$ und $T_s$ **unabhängig** sein. Ist die
+Druckwalze klein ($L_R \ll L$), taktet der Regler viel schneller als die Totzeit ($T_s \ll \tau$); ist sie
+groß, kann $T_s > \tau$ werden — dann wirkt der grobe ZOH-Takt selbst wie eine zusätzliche Verzögerung.
+
+### 3) Zeitdiskreter Regler — PI, Smith-Prädiktor, Kalman-Störbeobachter
 **PI (rapportgetaktet):** rechnet **einmal je Druckmarke** (alle $L_R$ Bahnlänge) und hält den Stellwert
-(**Zero-Order-Hold**). Zykluszeit $T_s = L_R/v$ — drehzahlabhängig. Die Totzeit begrenzt die Bandbreite
-($\omega_c\tau \lesssim 0{,}5$).
+(**Zero-Order-Hold**). Zykluszeit $T_s = L_R/v$ — drehzahlabhängig. Die Totzeit begrenzt die Bandbreite:
+der PI schafft den Phasenrand nur, solange $\varphi_R + \omega_c\tau < 90°$.
 
 **Smith-Prädiktor (PDF Kap. 11):** stellt dem Regler ein **verzögerungsfreies Modellbild** zur Seite.
 Mit dem Modell-Integrator $y_m=\int u_{fb}$ ist der prädizierte Fehler
@@ -872,10 +1262,31 @@ und stellt zwischen den Marken über die Prädiktion fein nach → höhere Bandb
 Ausregeln**. Was er **nicht** kann: den ersten Ausschlag $\approx d\cdot T_t$ verhindern (die Störung
 wirkt stromabwärts des Aktors — physikalische Grenze). $T_t=L/v$ wird drehzahlgeführt ($\omega_n\delta\lesssim0{,}3$).
 
+**Kalman-Störbeobachter (DOB) — I-Anteil durch Schätzung ersetzt:** statt den Fehler aufzuintegrieren
+(I-Anteil), wird die unbekannte **Störgeschwindigkeit** $d$ mit einem **Kalman-Filter** aus einem um den
+Störzustand **augmentierten Modell** geschätzt und **vorgesteuert**. Je Kanal (Abtastung $T_s$):
+$$x=\begin{bmatrix}e\\ d\end{bmatrix},\quad
+x_{k+1}=\underbrace{\begin{bmatrix}1&T_s\\0&1\end{bmatrix}}_{A}x_k+\underbrace{\begin{bmatrix}T_s\\0\end{bmatrix}}_{B}u_k+w_k,
+\quad y_k=\begin{bmatrix}1&0\end{bmatrix}x_k+v_k.$$
+Das Filter liefert $\hat e$ (**entrauschtes** $e$) und $\hat d$ (Störschätzung). Der Regler ist ein reiner
+**P-Regler auf $\hat e$ plus Störkompensation**:
+$$u=-K_p\,\hat e\;-\;\hat d.$$
+Weil $\hat d\!\to\!d$ konvergiert, ist der **stationäre Fehler Null** — wie beim I-Anteil, aber **ohne
+dessen Phasenverzug** (mehr Dämpfung/Robustheit). Der Regelknopf $\lambda$ skaliert das Prozessrauschen
+$q_d$: klein = **glatt/träge** Schätzung, groß = **schnell**, aber rauschempfindlicher (≈Deadbeat ab
+$\lambda\!\approx\!3$). Für $e_1$ ist das Modell **exakt** (reiner Integrator ohne Totzeit); für $e_2,e_3$
+verursacht die Transport-Totzeit einen kleinen Schätzverzug, der **stationär verschwindet**.
+
+*Warum P und kein D-Anteil?* Die Strecke des Beobachtermodells ist ein **reiner Integrator (1. Ordnung)** —
+dort gibt es **nichts zu dämpfen**, ein D-Anteil änderte nur die effektive Zeitkonstante. Gegen die **echte
+Transport-Totzeit** von $e_2,e_3$ wäre Phasenvorhalt zwar erwünscht, doch die **rapportgetaktete** Ableitung
+(nur ein grober Abtastschritt $T_s$ über 1–2 Totzeit-Takte) wirkt hier **destabilisierend** statt stabilisierend.
+Die Stärke des DOB liegt in der **Vorsteuerung**, nicht im Vorhalt: **reiner P + DOB** ist die richtige Form.
+Wer echte Totzeitkompensation *und* Störunterdrückung will, kombiniert den Störbeobachter besser mit dem
+**Smith-Prädiktor** (Modell-Prädiktion statt Ableitung).
+
 ### 4) Entkopplung
 $$\mathbf u = \mathbf D\,\mathbf v.$$
-- **statisch:** konstantes $\kappa$ **ohne** Totzeit → hebt nur den stationären Anteil auf, lässt einen
-  laufzeitbedingten Rest.
 - **dynamisch (Washout):** schaltet die Nachbar-Befehle **totzeitrichtig** verzögert auf
   ($\tau$ bzw. $2\tau$) → **exakt** entkoppelt, die Anlage zerfällt in **drei unabhängige SISO-Strecken**.
 - *(Feinheit, Tab «Washout-Theorie»):* $\kappa$ ist nur das Zeitmittel eines frequenzabhängigen
@@ -886,6 +1297,18 @@ $$\mathbf u = \mathbf D\,\mathbf v.$$
   wie ein Stell-$\Delta v$, der Integrator macht daraus Rampe bzw. bleibenden Versatz.
 - **Prozessrauschen**: breitbandiges Geschwindigkeitsrauschen (Bahnflattern, Exzentrizität).
 
+### 6) Hochlauf (Tab «🚀 Hochlauf-Vergleich»)
+Die **Bahngeschwindigkeit** (überall in **m/min**; intern $v[\text{m/s}]=v[\text{m/min}]/60$) rampt von
+einem Start- auf einen **einstellbaren Endwert**. Beim Beschleunigen kann die **endliche Achs-Nachführung**
+das Register nicht perfekt halten — modelliert als Störgeschwindigkeit proportional zur **Bahnbeschleunigung**:
+$$d(t) = k\cdot\frac{dv}{dt}.$$
+Während der Rampe ist $a=\dot v$ konstant → eine **konstante** Störung → der Integrator lässt $e$ aufsteigen,
+bis der Regler ausgleicht; am Rampenende springt $a\to0$ (zweiter Ausschlag). Der Hochlauf läuft auf dem
+**längenbasierten** Modell, sodass die Totzeit $\tau=L/v$ der Geschwindigkeit **live** folgt. Alle drei Regler
+fahren denselben Hochlauf → direkter Vergleich (Spitze, RMS, Ausregelzeit; **Gewinner = kleinster RMS**).
+Typisch: **Smith-PI** kleinste Spitze (Modell folgt der Totzeit), **Kalman-DOB** schnellste Ausregelung
+(schätzt die konstante Beschleunigungsstörung und steuert sie vor), **PI** durch die Totzeit begrenzt.
+
 ---
 **Bedienung:** Alles links in der Seitenleiste einstellen. Probiere:
 1. *Entkoppler = ohne* + **Sprung** auf Zone 1, **PI aus** → $e_1$ rampt sofort, $e_2$ nach $\tau$,
@@ -895,10 +1318,15 @@ $$\mathbf u = \mathbf D\,\mathbf v.$$
 4. *Bahngeschwindigkeit* erhöhen → $T_s$ und $\tau$ sinken (dichtere Treppen), Regelgüte pro Länge bleibt.
 5. *Prozessrauschen EIN* → der PI kämpft gegen die Streuung.
 6. *Reglertyp = Smith-PI* + Sprungstörung → vergleiche die Ausregelzeit mit dem reinen PI (viel schneller).
+7. *Reglertyp = Kalman-DOB* + **Sprung** → das Zusatzdiagramm zeigt, wie $\hat d$ an die wahre Störung
+   heranläuft; der stationäre Fehler geht auf Null **ohne** I-Anteil. Mit $\lambda$ Reaktion vs. Ruhe abwägen.
+8. *Tab «🚀 Hochlauf-Vergleich»* → **Endwert** der Bahngeschwindigkeit einstellen und sehen, welcher Regler
+   den Hochlauf am besten hält (Gewinner = kleinster RMS). Rampenzeit klein ⇒ große Beschleunigung ⇒ größerer Fehler.
 
 **Tab «📡 Live-Betrieb»:** fortwährende Echtzeit-Simulation wie an der echten Anlage — **Start/Pause**,
-Liniengeschwindigkeit, Regler (PI/Smith) und Entkoppler **im Lauf** verstellen, Störungen per Knopf
-einbringen und das Langzeitverhalten beobachten.
+Liniengeschwindigkeit (m/min), Regler (PI/Smith/Kalman-DOB) und Entkoppler **im Lauf** verstellen, Störungen
+per Knopf einbringen und das Langzeitverhalten beobachten (bei Kalman-DOB zeigt die Kachel die Störschätzung $\hat d$).
 
-Modellbasis und Herleitungen: Notebook `registercontrol.ipynb` (Kap. 7–9), Smith-Prädiktor: PDF Kap. 11.
+Modellbasis und Herleitungen: Notebook `registercontrol.ipynb` (Kap. 7–9), Smith-Prädiktor: PDF Kap. 11,
+Kalman-Störbeobachter (augmentierter Zustand / ESO): Standard-Regelungstechnik.
 """)

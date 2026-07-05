@@ -1,0 +1,1576 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Sprache & Schrift ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[main=ngerman,provide=*]{babel}
+\usepackage[protrusion=true,expansion=false]{microtype}
+
+% ---------- Mathematik ----------
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\sisetup{per-mode=symbol, separate-uncertainty=true}
+
+% ---------- Layout ----------
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,decorations.pathmorphing}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+% ---------- Farben (identisch zur Registerregelung) ----------
+\definecolor{primary}{HTML}{1F4E79}
+\definecolor{accent}{HTML}{C0392B}
+\definecolor{soft}{HTML}{EAF0F6}
+\definecolor{gray60}{HTML}{595959}
+
+\hypersetup{colorlinks=true, linkcolor=primary, urlcolor=primary, citecolor=primary,
+  pdftitle={Web Handling -- Roll-to-Roll Grundgleichungen},
+  pdfauthor={Technische Ausarbeitung}}
+
+% ---------- Kopf-/Fußzeile ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[L]{\small\color{gray60}Web Handling -- Roll-to-Roll Systeme}
+\fancyhead[R]{\small\color{gray60}Modellierung $\rightarrow$ Regelung}
+\fancyfoot[C]{\small\color{gray60}\thepage}
+
+% ---------- Überschriften-Färbung ----------
+\usepackage{titlesec}
+\titleformat{\section}{\Large\bfseries\color{primary}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{primary!85!black}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+
+% ---------- 80/20-Box ----------
+\newtcolorbox{kernbox}[1][]{
+  enhanced, breakable, colback=soft, colframe=primary,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=primary, arc=1pt}, title={#1}}
+
+\newtcolorbox{merkbox}[1][Kernaussage]{
+  enhanced, breakable, colback=accent!6, colframe=accent,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=accent, arc=1pt}, title={#1}}
+
+% ---------- gemeinsames Symbol für die Totzeit ----------
+\newcommand{\Tt}{T_{\mathrm{t}}}
+
+% ===== TikZ-Bausteine (gemeinsamer Zeichenstil) =====
+% Antriebs-/Druckwalze (oben) + Gegendruckzylinder (unten) = schlupffreier Nip
+\newcommand{\nip}[3]{% #1=x  #2=y(Bahnhöhe)  #3=Label oben
+  \fill[primary!18, draw=primary] (#1,#2+0.42) circle (0.42);
+  \fill[gray60!15, draw=gray60]   (#1,#2-0.42) circle (0.42);
+  \draw[accent, line width=1.4pt] (#1,#2+0.14) -- (#1,#2-0.14);
+  \node[black, font=\footnotesize] at (#1,#2+1.05){#3};
+}
+
+\hyphenation{Erst-in-be-trieb-nah-me Ge-schwin-dig-keits-sprung
+Li-ni-en-ge-schwin-dig-keit Bahn-lauf-re-ge-lung Kan-ten-sen-so-ren
+Re-gis-ter-kor-rek-tu-ren Ge-schwin-dig-keits-ach-sen Wi-ckel-ra-di-us
+Stoer-groes-sen-auf-schal-tung Mar-ken-kor-rek-tur}
+\begin{document}
+
+% ============================ TITEL ============================
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[0.6cm]
+{\Huge\bfseries\color{primary}Web Handling}\\[0.35cm]
+{\LARGE Roll-to-Roll Systeme}\\[0.5cm]
+{\large\color{gray60}Von Materialgesetzen über Bahnspannung und Tänzer
+bis zum Registerfehler und Reglerentwurf}\\[0.3cm]
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[1.4cm]
+
+\begin{tcolorbox}[width=0.86\linewidth, colback=soft, colframe=primary,
+  arc=3pt, boxrule=0.8pt]
+\centering\bfseries\color{primary} Leitprinzip dieser Ausarbeitung\\[2pt]
+\normalfont\color{black}
+\textbf{Schritt für Schritt vom Material zur Regelung.} Teil~I
+(Abschn.~1--10) leitet nach dem \emph{80/20}-Prinzip die wenigen tragenden
+Zusammenhänge her: Hooke $\rightarrow$ Massenbilanz $\rightarrow$
+\textbf{Tension-DGL} $\rightarrow$ kaskadierte PI-Struktur. Teil~II
+(Abschn.~11--17) liefert die Vertiefung: vollständige Anlagenarchitektur
+(Unwinder--3~Spans--Winder), Entkopplungsnetzwerk, Durchmesser- und
+Trägheitsschätzer, Taper-Tension sowie eine Start-Up-Prozedur mit Zahlenbeispiel.
+\end{tcolorbox}
+
+\vfill
+{\color{gray60}\large Technische Ausarbeitung \quad$\cdot$\quad \today}
+\end{titlepage}
+
+\tableofcontents
+\thispagestyle{fancy}
+\vspace{1cm}
+
+% ============================ 1 ============================
+\section{Worum geht es? Einführung und Notation}\label{sec:einf}
+
+\textbf{Roll-to-Roll (R2R)} bezeichnet kontinuierliche Fertigungsprozesse, bei
+denen ein flexibles Materialband (\emph{web}) --- Papier, Polymerfolie, Textil,
+Metallband, Membran --- von einer Abwickelrolle (\emph{Unwinder}) durch
+Verarbeitungsstationen (Druck, Beschichtung, Trocknung, Laminierung,
+Kalandrierung) zu einer Aufwickelrolle (\emph{Rewinder/Winder}) transportiert
+wird (Abb.~\ref{fig:overview}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % Bahnhöhe
+  \def\yb{0}
+  % Unwinder (große Rolle, veränderlicher Radius)
+  \fill[gray60!12, draw=gray60] (-0.2,\yb-0.05) circle (0.95);
+  \fill[primary!10, draw=primary, dashed] (-0.2,\yb-0.05) circle (0.45);
+  \node[primary, font=\footnotesize] at (-0.2,\yb-1.45){Unwinder $R_\mathrm{u}$};
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-0.2,\yb+0.9) -- (0.75,\yb+0.55);
+  \draw[gray60, line width=1.1pt] (0.75,\yb+0.55) -- (10.6,\yb+0.55);
+  % Antriebswalzen als Nips (schlupffrei): W1, W2
+  \begin{scope}[shift={(0,0.55)}]
+    \nip{3.0}{0}{$W_1$}
+    \nip{6.5}{0}{$W_2$}
+  \end{scope}
+  % Rewinder
+  \fill[gray60!12, draw=gray60] (10.9,\yb+0.6) circle (0.95);
+  \fill[primary!10, draw=primary, dashed] (10.9,\yb+0.6) circle (0.45);
+  \node[primary, font=\footnotesize] at (10.9,\yb-0.9){Rewinder $R_\mathrm{w}$};
+  % Segmentspannungen
+  \node[accent, font=\footnotesize] at (1.6,\yb+0.95){$T_1$};
+  \node[accent, font=\footnotesize] at (4.75,\yb+0.95){$T_2$};
+  \node[accent, font=\footnotesize] at (8.7,\yb+0.95){$T_3$};
+  % Geschwindigkeit
+  \draw[->, gray60] (4.9,\yb-0.15) -- (5.9,\yb-0.15) node[right,black,font=\footnotesize]{$v$};
+  % Klammern Segmente
+  \draw[<->, primary] (0.9,\yb-0.55) -- (2.55,\yb-0.55) node[midway,below,black,font=\scriptsize]{Segment 1};
+  \draw[<->, primary] (3.45,\yb-0.55) -- (6.05,\yb-0.55) node[midway,below,black,font=\scriptsize]{Segment 2};
+  \draw[<->, primary] (6.95,\yb-0.55) -- (10.0,\yb-0.55) node[midway,below,black,font=\scriptsize]{Segment 3};
+\end{tikzpicture}
+\caption{Grundaufbau einer R2R-Linie. Abwickel- und Aufwickelrolle (grau) haben
+einen \emph{veränderlichen} Wickelradius. Die dazwischen liegenden Antriebswalzen
+$W_1,W_2$ sind als schlupffreie \textbf{Nips} ausgeführt --- angetriebene Walze
+(oben) und \emph{Gegendruckzylinder} (unten, grau), die die Bahn klemmen. Jedes
+Bahnsegment trägt eine eigene Bahnspannung $T_i$.}
+\label{fig:overview}
+\end{figure}
+
+\begin{merkbox}[Die drei zentralen Regelgrößen]
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=2pt]
+\item \textbf{Bahnspannung} $T(t)$ bzw.\ $\sigma(t)=T/A$ --- entscheidet über
+Falten, Risse, Maßhaltigkeit.
+\item \textbf{Bahngeschwindigkeit} $v(t)$ --- bestimmt Durchsatz, Verweilzeiten,
+Prozessqualität.
+\item \textbf{Position/Register} $e(t)$ --- entscheidet über Druckgenauigkeit und
+Mehrfachbeschichtung.
+\end{itemize}
+\end{merkbox}
+
+\paragraph{Abgrenzung.}\begin{sloppypar} Dieses Dokument behandelt die \textbf{Längsdynamik}
+der Bahn: Spannung, Geschwindigkeit, Register in Maschinenrichtung (MD). Die
+\emph{Querdynamik} --- seitlicher Bahnlauf, Web Guiding mit Drehrahmen- oder
+Schwenkwalzen-Aktorik, Faltenbildung --- gehorcht einer eigenen Mechanik
+(Balkenbiegung der Bahn, Shelton-Modell) und eigener Sensorik (Kantensensoren)
+und wird hier bewusst ausgeklammert. Wichtig ist nur die Schnittstelle:
+schlechter Längszug verschärft Querprobleme (Falten bei Überspannung,
+Verlaufen bei Unterspannung), eine saubere Zugregelung ist also die
+Voraussetzung jeder Bahnlaufregelung.\end{sloppypar}
+
+\subsection{Notation}
+Die folgende Notation wird durchgängig --- und konsistent mit der
+Schwesterausarbeitung \emph{Registerregelung} --- verwendet.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Symbol} & \textbf{Bedeutung} & \textbf{Einheit}\\
+\midrule
+$T_i$ & Bahnspannung in Segment $i$ & \si{\newton}\\
+$\sigma=T/A$ & Bahn-Zugspannung & \si{\newton\per\meter\squared}\\
+$\varepsilon$ & Bahn-Dehnung & ---\\
+$E$ & Elastizitätsmodul & \si{\newton\per\meter\squared}\\
+$A=b\cdot h$ & Bahnquerschnitt (Breite $b$, Dicke $h$) & \si{\meter\squared}\\
+$EA$ & axiale Steifigkeit der Bahn & \si{\newton}\\
+$v_i$ & Bahngeschwindigkeit im Segment $i$ & \si{\meter\per\second}\\
+$v_0$ & Liniengeschwindigkeit (Arbeitspunkt) & \si{\meter\per\second}\\
+$L_i$ & Länge des Bahnsegments $i$ & \si{\meter}\\
+$R_i$ & Radius der Walze $i$ & \si{\meter}\\
+$\omega_i$ & Winkelgeschwindigkeit der Walze $i$ & \si{\radian\per\second}\\
+$J_i$ & Massenträgheitsmoment der Walze $i$ & \si{\kilogram\meter\squared}\\
+$\tau_i$ & Antriebsmoment an Walze $i$ & \si{\newton\meter}\\
+$\rho$ & Bahn-Dichte & \si{\kilogram\per\meter\cubed}\\
+$\mu$ & Reibkoeffizient (Bahn/Walze) & ---\\
+$x_d$ & Tänzerauslenkung & \si{\meter}\\
+$e_i$ & Registerfehler an Station $i$ & \si{\meter}\\
+$\Tt=L/v$ & Transport-/Totzeit & \si{\second}\\
+\bottomrule
+\end{tabular}
+\caption{Durchgängige Notation. Die Totzeit heißt --- wie in der
+Registerregelung --- $\Tt$ (zuvor teils $T_d$); Tension bleibt $T_i$, sodass kein
+Symbolkonflikt entsteht.}
+\label{tab:notation}
+\end{table}
+
+\begin{kernbox}[Harmonisierte Bezeichnungen]
+Beide Ausarbeitungen verwenden \emph{dasselbe} Symbol für jede physikalische
+Größe: Dehnung $\varepsilon$, Steifigkeit $EA$, Bahngeschwindigkeit $v$,
+Feldlänge $L$, Registerfehler $e$ und Totzeit $\Tt=L/v$. Lediglich die
+\textbf{Bahnspannung} trägt im R2R-Kontext den Index der Zone ($T_i$), weil hier
+mehrere Zonen gleichzeitig betrachtet werden.
+\end{kernbox}
+
+% ============================ 2 ============================
+\section{Materialgesetze (konstitutive Beziehungen)}\label{sec:material}
+
+Bevor wir die Bewegung der Bahn beschreiben, müssen wir wissen, wie das Material
+auf Belastung reagiert. Die Beziehung zwischen Spannung $\sigma$ und Dehnung
+$\varepsilon$ heißt \textbf{konstitutive Gleichung} (Materialgesetz).
+
+\subsection{Definition der Dehnung}
+Ein Bahnstück mit ungedehnter Referenzlänge $L_0$ wird auf die Länge $L$ gedehnt:
+\begin{equation}
+\varepsilon=\frac{L-L_0}{L_0}=\frac{\Delta L}{L_0}.
+\label{eq:strain}
+\end{equation}
+Diese \emph{Ingenieursdehnung} ist die in der Praxis übliche Größe.
+
+\begin{merkbox}[Annahme A1 -- kleine Dehnungen]
+Für typische Webhandling-Folien gilt $\varepsilon<\SI{1}{\percent}$. Dadurch
+unterscheiden sich Ingenieurs-, logarithmische und Green-Lagrange-Dehnung
+praktisch nicht; die lineare Theorie ist zulässig.
+\end{merkbox}
+
+\subsection{Hooke'sches Gesetz (linear-elastisch)}
+\textbf{Schritt 1 -- Proportionalität:} Spannung und Dehnung sind proportional,
+\begin{equation}
+\sigma=E\,\varepsilon.
+\label{eq:hooke}
+\end{equation}
+\textbf{Schritt 2 -- in Kräften:} mit $\sigma=T/A$ und $A=b\,h$
+\begin{equation}
+\frac{T}{A}=E\,\varepsilon \;\Longrightarrow\; T=EA\,\varepsilon=E\,b\,h\,\varepsilon.
+\label{eq:hooke_force}
+\end{equation}
+\textbf{Schritt 3 -- axiale Steifigkeit:} das Produkt $EA$ wird als \emph{ein}
+Parameter zusammengefasst,
+\begin{equation}
+T=EA\,\varepsilon.
+\label{eq:EA}
+\end{equation}
+Anschaulich verhält sich die Bahn wie eine Feder mit Steifigkeit $EA/L$: doppelte
+Dehnung $\Rightarrow$ doppelte Bahnspannung. Diese Näherung reicht für die meisten
+R2R-Anwendungen.
+
+\subsection{Viskoelastisches Verhalten}
+Reale Bahnen (Papier, Polymerfolien) zeigen zeitabhängiges Verhalten: bei
+konstanter Spannung dehnen sie langsam weiter (\emph{Kriechen}), bei konstanter
+Dehnung baut sich Spannung ab (\emph{Relaxation}).
+
+\paragraph{Kelvin-Voigt (Feder $\parallel$ Dämpfer).} Gleiche Dehnung, Spannungen
+addieren sich:
+\begin{equation}
+\sigma(t)=E\,\varepsilon(t)+\eta\,\dot\varepsilon(t).
+\label{eq:kelvinvoigt}
+\end{equation}
+\paragraph{Maxwell (Feder in Serie mit Dämpfer).} Gleiche Spannung,
+Dehnungsraten addieren sich:
+\begin{equation}
+\dot\varepsilon(t)=\frac{\dot\sigma(t)}{E}+\frac{\sigma(t)}{\eta}.
+\label{eq:maxwell}
+\end{equation}
+\paragraph{Standard Linear Solid (Zener).} Kombination beider Effekte, gute
+Übereinstimmung mit realen Polymerfolien:
+\begin{equation}
+\sigma+\frac{\eta}{E_2}\,\dot\sigma=E_1\,\varepsilon+\frac{\eta(E_1+E_2)}{E_2}\,\dot\varepsilon.
+\label{eq:zener}
+\end{equation}
+
+\begin{kernbox}[Wann die elastische Näherung reicht]
+Mit der Relaxationszeit $\tau_r=\eta/E$ überwiegt für $t\ll\tau_r$ elastisches,
+für $t\gg\tau_r$ viskoses Verhalten. Bei den meisten Bahnen ist $\tau_r$
+\emph{groß} gegenüber den Transportzeiten --- daher ist die rein elastische
+Beziehung \eqref{eq:EA} im Folgenden ausreichend.
+\end{kernbox}
+
+\subsection{Thermomechanische und Feuchteeinflüsse}
+Wird die Bahn erwärmt (Trocknung) oder befeuchtet, addieren sich weitere
+Dehnungsanteile:
+\begin{equation}
+\varepsilon_{\mathrm{tot}}=\varepsilon_{\mathrm{mech}}+\alpha_T\,\Delta\vartheta+\alpha_M\,\Delta M.
+\label{eq:thermo}
+\end{equation}
+Mechanisch wirksam ist nur $\varepsilon_{\mathrm{mech}}=\varepsilon_{\mathrm{tot}}-\alpha_T\Delta\vartheta-\alpha_M\Delta M$, also
+\begin{equation}
+T=EA\bigl(\varepsilon_{\mathrm{tot}}-\alpha_T\,\Delta\vartheta-\alpha_M\,\Delta M\bigr).
+\label{eq:thermo_force}
+\end{equation}
+
+% ============================ 3 ============================
+\section{Kinematik der Bahn und Walzen}\label{sec:kinematik}
+
+\subsection{Geschwindigkeit am Nip (no-slip)}
+\textbf{Schritt 1:} Wir nehmen schlupffreien Kontakt zwischen Bahn und Walze an
+(Reibschluss durch ausreichende Umschlingung und Reibkoeffizient bzw.\ einen
+aufgedrückten Gegendruckzylinder).
+\textbf{Schritt 2:} Dann ist die Bahngeschwindigkeit am Walzenumfang gleich der
+Umfangsgeschwindigkeit der Walze:
+\begin{equation}
+v_i=R_i\,\omega_i.
+\label{eq:noslip}
+\end{equation}
+
+\begin{merkbox}[Annahme A2 -- no-slip]
+Gilt nur, solange $T_{\mathrm{out}}/T_{\mathrm{in}}\le e^{\mu\theta}$
+(Capstan/Eytelwein-Gleichung, Abschn.~\ref{sec:capstan}). Ein aufgedrückter
+\emph{Gegendruckzylinder} (Nip) erzwingt die no-slip-Bedingung direkt und macht
+den Nip zur exakten Zug- und Geschwindigkeitsgrenze.
+\end{merkbox}
+
+\subsection{Gedehnte vs.\ ungedehnte Bahn}
+Die Bahn ist im Segment unter Spannung --- also gedehnt. Hier ist Sorgfalt nötig:
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=2pt]
+\item Ein Bahnstück, das im Segment $i$ die Länge $L_i$ einnimmt, hatte ungedehnt
+die Länge $L_i/(1+\varepsilon_i)$.
+\item Die Bahngeschwindigkeit $v_i$ ist die Geschwindigkeit der \emph{gedehnten}
+Bahn (Umfangsgeschwindigkeit der Walze).
+\item Die \emph{Massenstrom}-Geschwindigkeit ist die der \emph{ungedehnten} Bahn:
+$v_i^{\mathrm{ung}}=v_i/(1+\varepsilon_i)$.
+\end{itemize}
+Dieser Unterschied ist der Schlüssel zur korrekten Massenbilanz
+(Abschn.~\ref{sec:masse}).
+
+% ============================ 4 ============================
+\section{Massenerhaltung -- Herleitung mit Euler-Kontrollvolumen}\label{sec:masse}
+
+Dies ist die zentrale und oft missverstandene Herleitung im Web Handling. Wir
+nehmen uns Zeit dafür. In der \textbf{Euler-Betrachtung} legt man ein ortsfestes
+Kontrollvolumen fest und bilanziert Massenströme über seine Grenzen --- naheliegend,
+weil das Bahnsegment zwischen zwei Walzen ortsfest ist (Abb.~\ref{fig:kv}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  \def\yb{0}
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-1.0,\yb) -- (9.0,\yb);
+  % Nips i-1 und i
+  \nip{0}{\yb}{Walze $i\!-\!1$}
+  \nip{8}{\yb}{Walze $i$}
+  % Kontrollvolumen
+  \draw[primary, dashed, line width=1pt, fill=soft, fill opacity=0.5]
+        (0.6,\yb-0.65) rectangle (7.4,\yb+0.65);
+  \node[primary] at (4.0,\yb+0.95){Kontrollvolumen $V_i$ \;(ortsfest)};
+  % Zustände
+  \node[black, font=\footnotesize, align=center] at (1.1,\yb-1.05){$v_{i-1},\,\varepsilon_{i-1}$};
+  \node[black, font=\footnotesize, align=center] at (6.9,\yb-1.05){$v_i,\,\varepsilon_i$};
+  \draw[->, accent] (-0.7,\yb-0.35) -- (0.2,\yb-0.35);
+  \draw[->, accent] (7.8,\yb-0.35) -- (8.7,\yb-0.35);
+  % Länge
+  \draw[<->, primary] (0.6,\yb-1.55) -- (7.4,\yb-1.55) node[midway,below,black,font=\footnotesize]{$L_i=\text{const.}$};
+\end{tikzpicture}
+\caption{Ortsfestes Euler-Kontrollvolumen zwischen zwei Nips. Material strömt links
+mit $(v_{i-1},\varepsilon_{i-1})$ ein und rechts mit $(v_i,\varepsilon_i)$ aus; die
+geometrische Segmentlänge $L_i$ ist konstant. Die Nips (angetriebene Walze oben,
+Gegendruckzylinder unten) bilden schlupffreie Ränder.}
+\label{fig:kv}
+\end{figure}
+
+\subsection{Bilanzgleichung für die Masse}
+\textbf{Schritt 1 -- allgemeine Massenbilanz:}
+\begin{equation}
+\frac{\mathrm dm_V}{\mathrm dt}=\dot m_{\mathrm{in}}-\dot m_{\mathrm{out}}.
+\label{eq:massbalance}
+\end{equation}
+\textbf{Schritt 2 -- Dichte des gedehnten Materials:} bei Volumenkonstanz
+\begin{equation}
+\rho(\varepsilon)=\frac{\rho_0}{1+\varepsilon}.
+\label{eq:density}
+\end{equation}
+
+\begin{merkbox}[Annahme A3 -- Volumenkonstanz / Massenerhaltung]
+Wird ein Bahnstück $(L_0,A_0)$ auf $L=L_0(1+\varepsilon)$ gedehnt, bleibt die
+Masse $m=\rho_0A_0L_0$ erhalten. Bei näherungsweiser Volumenkonstanz
+($\nu=0{,}5$ exakt) folgt $A=A_0/(1+\varepsilon)$. In der Praxis nimmt man oft
+$A\approx A_0=\text{const.}$, behält aber die Massenstrom-Korrektur
+$1/(1+\varepsilon)$ bei.
+\end{merkbox}
+
+\textbf{Schritt 3 -- Masse im Kontrollvolumen:}
+\begin{equation}
+m_{V_i}=\rho(\varepsilon_i)\,A\,L_i=\frac{\rho_0\,A\,L_i}{1+\varepsilon_i}.
+\label{eq:mV}
+\end{equation}
+\textbf{Schritt 4 -- Massenströme an den Rändern:}
+\begin{equation}
+\dot m_{\mathrm{in}}=\frac{\rho_0 A\,v_{i-1}}{1+\varepsilon_{i-1}},\qquad
+\dot m_{\mathrm{out}}=\frac{\rho_0 A\,v_i}{1+\varepsilon_i}.
+\label{eq:mflux}
+\end{equation}
+\textbf{Schritt 5 -- Einsetzen} ($\rho_0A$ und $L_i$ konstant):
+\begin{equation}
+\frac{\mathrm d}{\mathrm dt}\!\left(\frac{L_i}{1+\varepsilon_i}\right)
+=\frac{v_{i-1}}{1+\varepsilon_{i-1}}-\frac{v_i}{1+\varepsilon_i}.
+\label{eq:balance_full}
+\end{equation}
+\textbf{Schritt 6 -- linke Seite ableiten} ($L_i$ konstant):
+\begin{equation}
+-\frac{L_i\,\dot\varepsilon_i}{(1+\varepsilon_i)^2}
+=\frac{v_{i-1}}{1+\varepsilon_{i-1}}-\frac{v_i}{1+\varepsilon_i}.
+\label{eq:balance_diff}
+\end{equation}
+\textbf{Schritt 7 -- nach $\dot\varepsilon_i$ umstellen:}
+\begin{equation}
+L_i\,\dot\varepsilon_i=(1+\varepsilon_i)\,v_i-\frac{(1+\varepsilon_i)^2}{1+\varepsilon_{i-1}}\,v_{i-1}.
+\label{eq:balance_solved}
+\end{equation}
+
+\subsection{Vereinfachung für kleine Dehnungen}
+\textbf{Schritt 8 -- Taylor (Annahme A1):} mit $1/(1+\varepsilon)\approx1-\varepsilon$
+und $(1+\varepsilon)^2\approx1+2\varepsilon$ und Vernachlässigung von
+$\mathcal O(\varepsilon^2)$:
+\begin{equation}
+L_i\,\dot\varepsilon_i\approx(v_i-v_{i-1})+v_{i-1}\,\varepsilon_{i-1}-v_i\,\varepsilon_i.
+\label{eq:balance_lin}
+\end{equation}
+
+\begin{merkbox}[Annahme A4 -- kleine Geschwindigkeitsdifferenzen]
+Der Mischterm wird mit $v_i\approx v_{i-1}\approx v_0$ vereinfacht. Form
+\eqref{eq:balance_lin} ist die in der R2R-Standardliteratur (Brandenburg,
+Shelton, Pagilla) am häufigsten verwendete.
+\end{merkbox}
+
+% ============================ 5 ============================
+\section{Bahnspannungs-Dynamik}\label{sec:tension}
+
+\subsection{Übergang Dehnung \texorpdfstring{$\rightarrow$}{->} Spannung}
+Mit Hooke \eqref{eq:EA} gilt $\varepsilon_i=T_i/(EA)$ und
+$\dot\varepsilon_i=\dot T_i/(EA)$. Eingesetzt in \eqref{eq:balance_solved} und mit
+$EA$ multipliziert:
+\begin{kernbox}[Zentrale Tension-DGL des Web Handling]
+\begin{equation}
+L_i\,\dot T_i=EA\,(v_i-v_{i-1})+v_{i-1}\,T_{i-1}-v_i\,T_i.
+\label{eq:tensionDGL}
+\end{equation}
+\end{kernbox}
+\noindent Physikalisch: $EA(v_i-v_{i-1})$ baut Spannung durch \emph{Dehnen} auf;
+$v_{i-1}T_{i-1}$ transportiert die eingehende, $-v_iT_i$ die ausgehende Spannung.
+Es ist eine \textbf{nichtlineare} DGL erster Ordnung je Segment, über $T_{i-1}$
+mit dem Nachbarsegment gekoppelt.
+
+\subsection{Linearisierung um einen Arbeitspunkt}
+Mit $T_i=T_0+\tilde T_i$ und $v_i=v_0+\tilde v_i$ (kleine Abweichungen), Einsetzen
+in \eqref{eq:tensionDGL} und Streichen der Produkte zweier kleiner Größen:
+\begin{equation}
+L_i\,\dot{\tilde T}_i=EA\,(\tilde v_i-\tilde v_{i-1})+v_0(\tilde T_{i-1}-\tilde T_i)+T_0(\tilde v_{i-1}-\tilde v_i).
+\label{eq:tensionlin_full}
+\end{equation}
+
+\begin{merkbox}[Annahme A5 -- $T_0\ll EA$]
+Typisch $T_0=\SI{50}{\newton}$, $EA=\SI{1e5}{\newton}$. Der letzte Term entfällt:
+\begin{equation}
+L_i\,\dot{\tilde T}_i\approx EA\,(\tilde v_i-\tilde v_{i-1})+v_0(\tilde T_{i-1}-\tilde T_i).
+\label{eq:tensionlin}
+\end{equation}
+\end{merkbox}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_tension.pdf}
+\caption{Bahnspannungs-Dynamik beim Aufbau $30\to\SI{50}{\newton}$ (PET-Beispiel,
+$\tau=L/v_0=\SI{0.3}{\second}$). Offen reagiert die Spannung als Verzögerung
+erster Ordnung auf einen Geschwindigkeits-Sprung $\Delta v=\SI{3.3}{\milli\meter\per\second}$
+(der „Draw``); der geschlossene PI-Spannungsregler führt sie offsetfrei auf den
+Sollwert.}
+\label{fig:wh-tension}
+\end{figure}
+
+\subsection{Capstan- (Eytelwein-) Gleichung}\label{sec:capstan}
+Bei Reibungsantrieb gilt am Umschlingungswinkel $\theta$ die Reibgleichung. Aus
+dem Gleichgewicht eines infinitesimalen Bahnelements ($\mathrm dN=T\,\mathrm d\theta$,
+$\mathrm dT=\mu\,\mathrm dN$) folgt durch Integration:
+\begin{equation}
+\ln\frac{T_{\mathrm{out}}}{T_{\mathrm{in}}}=\mu\theta
+\qquad\Longrightarrow\qquad
+\frac{T_{\mathrm{out}}}{T_{\mathrm{in}}}\le e^{\mu\theta}.
+\label{eq:capstan}
+\end{equation}
+Wird diese Grenze überschritten, tritt Schlupf auf --- die no-slip-Annahme A2 ist
+verletzt. Ein \emph{Gegendruckzylinder} hebt diese Grenze auf, weil die Klemmkraft
+nicht mehr allein aus Umschlingung und Reibung stammt.
+
+% ============================ 6 ============================
+\section{Antriebs- und Walzendynamik}\label{sec:antrieb}
+
+\subsection{Drallsatz für eine Walze}
+Eulersche Bewegungsgleichung um eine feste Achse, $J\dot\omega=\sum\tau_{\mathrm{ext}}$.
+An einer Walze wirken Antriebsmoment $\tau$, Reaktionsmoment durch Bahnzug
+($T_i-T_{i-1}$ am Hebelarm $R_i$) und Reibmoment $\tau_{r,i}$:
+\begin{equation}
+J_i\,\dot\omega_i=\tau_i-R_i\,(T_i-T_{i-1})-\tau_{r,i},\qquad
+\tau_{r,i}=c_{r,i}\,\omega_i\;(+\,\tau_{\mathrm{Coul},i}\operatorname{sign}\omega_i).
+\label{eq:drall}
+\end{equation}
+
+\subsection{Veränderlicher Wickelradius}
+An Unwinder und Winder ändert sich der Radius mit der aufgewickelten Bahnmenge. Pro
+Umdrehung wird $2\pi R$ aufgewickelt, was den Radius um die Bahndicke $h$ erhöht:
+\begin{equation}
+\frac{\mathrm dR}{\mathrm d\theta}=\frac{h}{2\pi}
+\;\Longrightarrow\;
+\dot R=\frac{h}{2\pi}\,\omega,\qquad
+\dot R_\mathrm{u}=-\frac{h\,\omega_\mathrm{u}}{2\pi},\;\;
+\dot R_\mathrm{w}=+\frac{h\,\omega_\mathrm{w}}{2\pi}.
+\label{eq:radius}
+\end{equation}
+Das Trägheitsmoment einer Wickelrolle (Hohlzylinder) wächst stark mit dem Radius:
+\begin{equation}
+J(t)=J_{\mathrm{core}}+\frac{\pi}{2}\,\rho\,b\,\bigl(R(t)^4-R_{\mathrm{core}}^4\bigr).
+\label{eq:inertia}
+\end{equation}
+
+\begin{merkbox}[Konsequenz für die Regelung: $J\sim R^4$]
+Beim Aufwickeln steigt $J$ \emph{stark} an. Ein für den leeren Wickel ausgelegter
+Regler wird bei vollem Wickel instabil oder zu langsam. Daher wird $J$ online
+geschätzt oder die Regelung \textbf{gain-scheduled} über den aktuellen Radius
+betrieben (Abschn.~\ref{sec:winder}).
+\end{merkbox}
+
+\subsection{Bahnspannung -- Motormoment im stationären Zustand}
+Mit $\dot\omega_i=0$, $\tau_r=0$:
+\begin{equation}
+\tau_i=R_i\,(T_i-T_{i-1}).
+\label{eq:torque_static}
+\end{equation}
+Das Motormoment stellt also direkt die Spannungsdifferenz über die Walze --- die
+physikalische Grundlage der Torque-Mode-Spannungsregelung an Unwinder und Winder.
+
+% ============================ 7 ============================
+\section{Tänzerwalze (Dancer Roll)}\label{sec:taenzer}
+
+Tänzer sind passive oder aktive Speicherwalzen, die Spannungsschwankungen
+mechanisch ausgleichen und Bahnlängenreserven bereitstellen (Abb.~\ref{fig:dancer}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % feste obere Umlenkwalzen
+  \fill[primary!18, draw=primary] (0,2.2) circle (0.35);
+  \fill[primary!18, draw=primary] (4,2.2) circle (0.35);
+  \node[primary, font=\footnotesize] at (0,2.75){fest};
+  \node[primary, font=\footnotesize] at (4,2.75){fest};
+  % bewegliche Tänzerwalze
+  \fill[accent!18, draw=accent, line width=1pt] (2,0.4) circle (0.45);
+  \node[black, font=\footnotesize] at (2,0.4){$m_d$};
+  % Bahn (T_i rein links, T_{i+1} raus rechts)
+  \draw[gray60, line width=1.1pt] (-1.3,2.2) -- (0,2.2);
+  \draw[gray60, line width=1.1pt] (0,1.85) -- (1.7,0.6);
+  \draw[gray60, line width=1.1pt] (2.3,0.6) -- (4,1.85);
+  \draw[gray60, line width=1.1pt] (4,2.2) -- (5.3,2.2);
+  \node[accent, font=\footnotesize] at (-1.0,2.55){$T_i$};
+  \node[accent, font=\footnotesize] at (5.0,2.55){$T_{i+1}$};
+  % Feder + Dämpfer nach unten
+  \draw[primary, decorate, decoration={coil,segment length=3pt,amplitude=3pt}]
+        (1.7,0.0) -- (1.7,-1.4);
+  \draw[gray60, line width=1.2pt] (2.3,0.0) -- (2.3,-0.7);
+  \draw[gray60, line width=1.2pt] (2.1,-0.7) rectangle (2.5,-1.1);
+  \draw[gray60, line width=1.2pt] (2.3,-1.1) -- (2.3,-1.4);
+  \node[primary, font=\footnotesize] at (1.35,-0.7){$k_d$};
+  \node[gray60, font=\footnotesize] at (2.85,-0.7){$c_d$};
+  \draw[gray60] (1.4,-1.4) -- (2.6,-1.4);
+  % Auslenkung + Gewicht
+  \draw[->, accent, line width=1pt] (2.85,0.4) -- (2.85,-0.4) node[right,black,font=\footnotesize]{$x_d$};
+  \draw[->, gray60, line width=1pt] (2,-0.15) -- (2,-0.75) node[right=2pt,black,font=\footnotesize]{$F_g$};
+  % Winkel alpha
+  \node[gray60, font=\footnotesize] at (1.25,1.1){$\alpha$};
+\end{tikzpicture}
+\caption{Mechanisches Ersatzbild des Tänzers: eine bewegliche Walze (Masse $m_d$),
+federnd ($k_d$) und gedämpft ($c_d$) gelagert. Die Bahn läuft mit $T_i$ ein und
+mit $T_{i+1}$ aus; beide Stränge ziehen die Walze entgegen Gewicht $F_g$ und
+Aktorlast. $\alpha$ ist der Bahnwinkel zur Bewegungsachse $x_d$.}
+\label{fig:dancer}
+\end{figure}
+
+\subsection{Bewegungsgleichung}
+Die beiden Bahnstränge ziehen die Walze mit $F_{\mathrm{Bahn}}=(T_i+T_{i+1})\cos\alpha$;
+bei symmetrischer Umlenkung ($T_i\approx T_{i+1}=T$) schreibt man $2T\cos\alpha$.
+Newton II in Bewegungsrichtung liefert:
+\begin{kernbox}[Tänzer-Bewegungsgleichung]
+\begin{equation}
+m_d\,\ddot x_d+c_d\,\dot x_d+k_d\,x_d=2T\cos\alpha-F_g-F_{\mathrm{ext}}.
+\label{eq:dancer}
+\end{equation}
+\end{kernbox}
+\noindent Bei vertikalem Tänzer und horizontaler Bahn ist $\alpha=0$, $\cos\alpha=1$.
+
+\subsection{Kopplung Tänzer -- Bahnsegment}
+Wandert der Tänzer um $x_d$, verlängert sich die Bahn auf beiden Seiten: die
+effektive Segmentlänge wird $L_i(t)=L_{i,0}+2x_d(t)$. Die zusätzliche Quellrate
+$2\dot x_d$ wirkt wie eine Geschwindigkeitsdifferenz. Die Tension-DGL mit Tänzer:
+\begin{equation}
+(L_{i,0}+2x_d)\,\dot T_i=EA\,(v_i-v_{i-1}-2\dot x_d)+v_{i-1}T_{i-1}-v_iT_i.
+\label{eq:dancer_tension}
+\end{equation}
+Im stationären Gleichgewicht ($\ddot x_d=\dot x_d=0$):
+$T_{\mathrm{stat}}=(F_g+k_d x_{d,0})/(2\cos\alpha)$.
+
+\subsection{Aktiver Tänzer mit Kraft-/Positionsregelung}
+Mit Aktorkraft $F_{\mathrm{act}}$:
+\begin{equation}
+m_d\,\ddot x_d+c_d\,\dot x_d+k_d\,x_d=2T\cos\alpha-F_g+F_{\mathrm{act}},
+\label{eq:dancer_active}
+\end{equation}
+\begin{equation}
+F_{\mathrm{act}}(t)=K_P(x_{d,\mathrm{ref}}-x_d)+K_I\!\int_0^t(x_{d,\mathrm{ref}}-x_d)\,\mathrm d\tau+K_D(\dot x_{d,\mathrm{ref}}-\dot x_d).
+\label{eq:dancer_pid}
+\end{equation}
+
+% ============================ 8 ============================
+\section{Registerfehler}\label{sec:register}
+
+Beim Mehrfarbdruck oder bei Multilayer-Beschichtungen muss jede Station die Bahn
+an \emph{exakt} derselben Stelle bearbeiten. Abweichungen heißen
+\textbf{Registerfehler}. Diese Größe ist das Bindeglied zur Schwesterausarbeitung
+\emph{Registerregelung} (Abb.~\ref{fig:register}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  \def\yb{0}
+  \draw[gray60, line width=1.1pt] (-1.0,\yb) -- (9.2,\yb);
+  \nip{0}{\yb}{Station $i\!-\!1$}
+  \nip{8}{\yb}{Station $i$}
+  % Druckmarken
+  \foreach \x in {1.2,3.0,4.8,6.6} {\filldraw[accent] (\x,\yb) circle (1.6pt);}
+  \draw[->, gray60] (4,\yb+1.7) -- (5.0,\yb+1.7) node[right,black,font=\footnotesize]{$v$};
+  % Markensensor an Station i
+  \fill[accent!12, draw=accent] (8.6,\yb+0.6) rectangle (9.5,\yb+1.1);
+  \node[accent, font=\footnotesize] at (9.05,\yb+0.85){Sensor};
+  \draw[accent, dashed, line width=0.4pt] (9.05,\yb+0.6) -- (9.05,\yb+0.05);
+  % Totzeit-Klammer
+  \draw[<->, primary] (0.0,\yb-1.55) -- (8.0,\yb-1.55)
+       node[midway,below,black,font=\footnotesize]{Transport $\Tt=L/v_0$};
+\end{tikzpicture}
+\caption{Eine bei Station $i\!-\!1$ gedruckte Marke durchläuft das Feld der Länge
+$L$ und wird bei Station $i$ relativ zum dortigen Druckbild bewertet. Beide
+Stationen sind schlupffreie Nips (Druckzylinder oben, \emph{Gegendruckzylinder}
+unten). Die Laufzeit $\Tt=L/v_0$ ist die Totzeit der Registerstrecke.}
+\label{fig:register}
+\end{figure}
+
+\subsection{Definition und Dynamik}
+Mit Ist-Position $s_i(t)$ und Sollposition $s_i^{\mathrm{ref}}(t)$ ist
+$e_i(t)=s_i(t)-s_i^{\mathrm{ref}}(t)$. Die zeitliche Änderung speist sich aus
+Dehnungsänderung und Geschwindigkeitsdifferenz zwischen Aufdruckstelle und Station:
+\begin{kernbox}[Register-Differentialgleichung]
+\begin{equation}
+\dot e_i(t)=v_0\bigl[\varepsilon_i(t)-\varepsilon_{i-1}(t-\Tt)\bigr]
++\bigl[v_i(t)-v_{i-1}(t-\Tt)\bigr],\qquad \Tt=\frac{L_i}{v_0}.
+\label{eq:register}
+\end{equation}
+\end{kernbox}
+\noindent Mit $\varepsilon_i=T_i/(EA)$:
+\begin{equation}
+\dot e_i=\frac{v_0}{EA}\bigl[T_i(t)-T_{i-1}(t-\Tt)\bigr]+\bigl[v_i(t)-v_{i-1}(t-\Tt)\bigr].
+\label{eq:register_T}
+\end{equation}
+
+\subsection{Übertragungsfunktion mit Totzeit}
+Laplace-Transformation (Totzeit $\to e^{-\Tt s}$):
+\begin{equation}
+s\,E_i(s)=\frac{v_0}{EA}\bigl[T_i(s)-e^{-\Tt s}T_{i-1}(s)\bigr]+\bigl[V_i(s)-e^{-\Tt s}V_{i-1}(s)\bigr].
+\label{eq:register_laplace}
+\end{equation}
+
+\begin{merkbox}[Die Totzeit deckelt die Bandbreite]
+$e^{-\Tt s}$ ist der begrenzende Faktor der Registerregelung. Ein klassischer
+PI-Regler erreicht nur $\omega_c<1/(2\Tt)$. Höhere Bandbreiten erfordern
+\textbf{Smith-Prädiktor} oder \textbf{MPC} --- genau die Themen der Ausarbeitung
+\emph{Registerregelung}. Für die Implementierung gilt zudem: $\Tt=L/v$ ist
+drehzahlabhängig --- längen-/winkelsynchrone Abtastung und der \emph{Draw}
+$r=\Delta v/v$ als Stellgröße machen die Strecke exakt
+geschwindigkeitsinvariant (auch während Rampen); Details in der
+Schwesterausarbeitung.
+\end{merkbox}
+
+\noindent Für $n$ Druckstationen lassen sich die Fehler als Vektor zusammenfassen:
+$\dot{\mathbf e}=A_e\,\mathbf e(t)+B_T\,\mathbf T(t)+B_v\,\mathbf v(t)+\text{Totzeitterme}$.
+
+% ============================ 9 ============================
+\section{Zustandsraum-Darstellung}\label{sec:ssr}
+
+Für ein System mit $n$ Walzen und $n-1$ Bahnsegmenten:
+\begin{equation}
+\mathbf x=\bigl[T_1,\dots,T_{n-1},\,\omega_1,\dots,\omega_n,\,x_d,\dot x_d\bigr]^{\!\top},\qquad
+\mathbf u=\bigl[\tau_1,\dots,\tau_n,\,F_{\mathrm{act}}\bigr]^{\!\top},
+\label{eq:state}
+\end{equation}
+\begin{equation}
+\dot{\mathbf x}(t)=A\,\mathbf x(t)+B\,\mathbf u(t)+E\,\mathbf d(t),\qquad
+\mathbf y(t)=C\,\mathbf x(t),
+\label{eq:ss}
+\end{equation}
+mit Störungen $\mathbf d$ (Wickelradius, Reibung) und Messungen $\mathbf y$
+(Tension-Loadcells, Tänzerposition, Drehzahlen).
+
+\paragraph{Beispiel 2-Walzen-System.} Für $\mathbf x=(T_1,\omega_1,\omega_2)^\top$,
+$\mathbf u=(\tau_1,\tau_2)^\top$:
+\begin{equation}
+A=\begin{pmatrix}
+-v_0/L & -EAR_1/L & EAR_2/L\\
+-R_1/J_1 & -c_{r,1}/J_1 & 0\\
+R_2/J_2 & 0 & -c_{r,2}/J_2
+\end{pmatrix},\qquad
+B=\begin{pmatrix}0&0\\ 1/J_1&0\\ 0&1/J_2\end{pmatrix}.
+\label{eq:ss_example}
+\end{equation}
+
+% ============================ 10 ============================
+\section{Reglerentwurf für Roll-to-Roll Systeme}\label{sec:regler}
+
+\subsection{Kaskadierte Regelstruktur}
+Die R2R-Regelung ist hierarchisch aufgebaut. Jede innere Schleife ist mindestens
+$5\text{--}10\times$ schneller als die äußere --- so entkoppeln sich die
+Reglerentwürfe (Abb.~\ref{fig:cascade}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, font=\footnotesize,
+  box/.style={draw=primary, fill=primary!8, rounded corners=2pt, align=center,
+              inner sep=4pt, minimum height=9mm, minimum width=20mm},
+  ln/.style={->, gray60, line width=0.9pt}]
+  \node[box] (t) at (0,0) {Tension-\\Regler};
+  \node[box] (n) at (3,0) {Drehzahl-\\Regler};
+  \node[box] (i) at (6,0) {Strom-\\Regler};
+  \node[box] (m) at (9.2,0) {Motor / Walze};
+  \draw[ln] (t) -- node[above]{$v^{\mathrm{ref}}$} (n);
+  \draw[ln] (n) -- node[above]{$\tau^{\mathrm{ref}}$} (i);
+  \draw[ln] (i) -- (m);
+  \node[accent, font=\scriptsize] at (1.5,-0.75){$\sim$\,1--20\,Hz};
+  \node[accent, font=\scriptsize] at (4.5,-0.75){$\sim$\,100\,Hz};
+  \node[accent, font=\scriptsize] at (7.5,-0.75){$\sim$\,1\,kHz};
+  \draw[ln] (m.south) -- ++(0,-0.6) -| (t.south);
+\end{tikzpicture}
+\caption{Kaskadierte Regelstruktur. Die Bandbreiten sind so gestaffelt, dass jede
+äußere Schleife die innere als ideal ansehen darf.}
+\label{fig:cascade}
+\end{figure}
+
+\begin{kernbox}[Zentrale Modellannahme für den Reglerentwurf]
+Die innere Drehzahlschleife (PI / Field-Oriented Control) wird als \emph{ideal}
+angenommen: $v_i\approx v_i^{\mathrm{ref}}$. Damit ist die
+Walzenumfangsgeschwindigkeit $v_i$ die \textbf{Stellgröße} der Tension-Regelung;
+die Walzendynamik \eqref{eq:drall} erscheint im Tension-Loop nicht mehr explizit.
+\end{kernbox}
+
+\subsection{Drehzahlregler (innere Schleife)}
+Strecke aus $J\dot\omega=\tau-c_r\omega$:
+\begin{equation}
+G_\omega(s)=\frac{\Omega(s)}{\mathcal T(s)}=\frac{1}{Js+c_r}.
+\label{eq:speedplant}
+\end{equation}
+PI-Regler mit Doppelpol-Vorgabe bei $-\omega_n$:
+\begin{equation}
+\tau(s)=K_{P,\omega}(\omega_{\mathrm{ref}}-\omega)+\frac{K_{I,\omega}}{s}(\omega_{\mathrm{ref}}-\omega),\quad
+K_{P,\omega}=2\zeta\omega_n J-c_r,\;\; K_{I,\omega}=\omega_n^2 J.
+\label{eq:speedPI}
+\end{equation}
+
+% ============================ 11 ============================
+\section{Konkrete Systemarchitektur: Unwinder -- 3 Spans -- Winder}\label{sec:arch}
+
+Wir betrachten nun ein vollständiges R2R-System mit drei Funktionsbereichen ---
+Unwind/Infeed, drei Process-Spans und Outfeed/Winder (Abb.~\ref{fig:plant}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  \def\yt{2.4} % obere Bahnhöhe
+  % ---- Unwinder ----
+  \fill[gray60!12, draw=gray60] (0,1.6) circle (0.95);
+  \fill[primary!10, draw=primary, dashed] (0,1.6) circle (0.4);
+  \node[primary, font=\footnotesize] at (0,0.35){Unwinder $R_\mathrm{u}$};
+  \node[gray60, font=\scriptsize] at (0,1.6){$\tau_\mathrm{u}$};
+  % obere Bahn
+  \draw[gray60, line width=1.1pt] (0.0,2.55) -- (1.6,\yt);
+  \draw[gray60, line width=1.1pt] (1.6,\yt) -- (12.4,\yt);
+  % ---- Tänzer (hängende Walze) ----
+  \fill[accent!18, draw=accent] (2.1,1.55) circle (0.32);
+  \draw[gray60, line width=1.1pt] (1.78,\yt) -- (1.9,1.7);
+  \draw[gray60, line width=1.1pt] (2.3,1.7) -- (2.5,\yt);
+  \draw[->, accent, line width=0.8pt] (2.55,1.55) -- (2.55,1.05) node[right,black,font=\scriptsize]{$x_d$};
+  \node[accent, font=\footnotesize] at (2.1,0.7){Tänzer};
+  % ---- Nips ----
+  \begin{scope}[shift={(0,\yt)}]
+    \nip{4.0}{0}{Infeed $v_1$}
+    \nip{6.5}{0}{$v_2$}
+    \nip{9.0}{0}{$v_3$}
+    \nip{11.5}{0}{Outfeed $v_4$}
+  \end{scope}
+  % Gegendruckzylinder-Label
+  \node[gray60, font=\scriptsize, anchor=north] at (4.0,\yt-0.95){Gegendr.zyl.};
+  % ---- Winder ----
+  \fill[gray60!12, draw=gray60] (12.9,1.8) circle (0.95);
+  \fill[primary!10, draw=primary, dashed] (12.9,1.8) circle (0.4);
+  \draw[gray60, line width=1.1pt] (11.9,\yt) -- (12.5,2.6);
+  \node[primary, font=\footnotesize] at (12.9,0.55){Winder $R_\mathrm{w}$};
+  \node[gray60, font=\scriptsize] at (12.9,1.8){$\tau_\mathrm{w}$};
+  % ---- Spannungs-Labels ----
+  \node[accent, font=\footnotesize] at (1.2,\yt+0.35){$T_0$};
+  \node[accent, font=\footnotesize] at (3.2,\yt+0.35){$T_1$};
+  \node[accent, font=\footnotesize] at (5.25,\yt+0.45){$T_2$};
+  \node[accent, font=\footnotesize] at (7.75,\yt+0.45){$T_3$};
+  \node[accent, font=\footnotesize] at (10.25,\yt+0.45){$T_4$};
+  \node[accent, font=\footnotesize] at (12.2,\yt+0.35){$T_5$};
+  % ---- Zonenklammern ----
+  \draw[<->, primary] (4.5,\yt-1.35) -- (6.0,\yt-1.35) node[midway,below,black,font=\scriptsize]{Zone 1};
+  \draw[<->, primary] (7.0,\yt-1.35) -- (8.5,\yt-1.35) node[midway,below,black,font=\scriptsize]{Zone 2};
+  \draw[<->, primary] (9.5,\yt-1.35) -- (11.0,\yt-1.35) node[midway,below,black,font=\scriptsize]{Zone 3};
+  % Bereichs-Banner
+  \draw[primary, line width=0.4pt] (0.7,\yt+1.05) -- (3.3,\yt+1.05);
+  \node[primary, font=\scriptsize] at (2.0,\yt+1.25){Unwind / Infeed};
+  \draw[primary, line width=0.4pt] (4.3,\yt+1.05) -- (11.2,\yt+1.05);
+  \node[primary, font=\scriptsize] at (7.75,\yt+1.25){Process Spans (3 Zonen)};
+  \draw[primary, line width=0.4pt] (11.8,\yt+1.05) -- (13.6,\yt+1.05);
+  \node[primary, font=\scriptsize] at (12.7,\yt+1.25){Outfeed / Winder};
+\end{tikzpicture}
+\caption{Vollständige R2R-Linie. Wickelrollen (Unwinder, Winder) laufen im
+\textbf{Torque Mode} ($\tau_\mathrm{u},\tau_\mathrm{w}$), weil Wickelmasse und
+Trägheit dort dominieren. Der Tänzer (rot) puffert die Unwind-Spannung. Alle
+übrigen Walzen sind \emph{schlupffreie Nips} mit angetriebener Walze und
+\textbf{Gegendruckzylinder}; ihre Umfangsgeschwindigkeit $v_i$ ist die Stellgröße
+der Zonen-Tension-Regelung.}
+\label{fig:plant}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Bereich} & \textbf{Aktor} & \textbf{Aufgabe}\\
+\midrule
+Unwinder & Motormoment $\tau_\mathrm{u}$ & Tänzerposition halten\\
+Infeed ($v_1$) & Geschwindigkeit $v_1$ & Zone-Tension $T_1$ einstellen\\
+Process Span 1 ($v_2$) & $v_2$ & $T_2$ regeln\\
+Process Span 2 ($v_3$) & $v_3$ & $T_3$ regeln\\
+Outfeed ($v_4$) & $v_4$ & $T_4$ / Liniengeschwindigkeit\\
+Winder & Motormoment $\tau_\mathrm{w}$ & Taper-Tension $T_5$ aufprägen\\
+\bottomrule
+\end{tabular}
+\caption{Stellgrößen der Anlage. In den Process-Spans ist die Walzengeschwindigkeit
+die direkte Stellgröße (Momentregelung unterlagert); an Unwinder/Winder wird das
+Moment gestellt.}
+\label{tab:stellgroessen}
+\end{table}
+
+% ============================ 12 ============================
+\section{Unwind- und Infeed-Bereich}\label{sec:unwind}
+
+\subsection{Aufgabenstellung}
+Zwei Herausforderungen: (1)~Der Wickelradius $R_\mathrm{u}(t)$ sinkt, das
+Trägheitsmoment $J_\mathrm{u}(t)$ wird kleiner, die Übersetzung Drehzahl
+$\rightarrow$ Bahngeschwindigkeit ändert sich; (2)~die Bahnspannung schwankt durch
+Exzentrizität, abnehmenden Radius und Schlupf. \textbf{Lösung:} Ein Tänzer wirkt
+als mechanischer Tiefpass und Spannungspuffer; die Unwinder-Geschwindigkeit wird so
+geregelt, dass die Tänzerposition konstant bleibt. Die Infeed-Walze regelt
+anschließend $T_1$.
+
+\subsection{Durchmesserschätzer (Diameter Observer)}
+Der Wickelradius ist nicht direkt messbar, aber für Feedforward,
+Trägheitskompensation und Verstärkungs-Adaption nötig.
+\paragraph{Aus dem Geschwindigkeitsverhältnis.} Mit $v_0=R_\mathrm{u}\omega_\mathrm{u}$
+und Tiefpass gegen Messrauschen:
+\begin{equation}
+\hat R_\mathrm{u}(s)=\frac{1}{T_R s+1}\cdot\frac{v_{\mathrm{line}}(s)}{\omega_\mathrm{u}(s)},
+\qquad T_R=\SIrange{1}{5}{\second}.
+\label{eq:Robs_ratio}
+\end{equation}
+Bei sehr kleinen $\omega_\mathrm{u}$ (Stillstand) wird der Schätzer eingefroren
+(Anti-Division-by-Zero).
+\paragraph{Aus Bahndicken-Integration.} Aus $\dot R_\mathrm{u}=-h\omega_\mathrm{u}/(2\pi)$:
+\begin{equation}
+\hat R_\mathrm{u}(t)=R_{\mathrm{u},0}-\frac{h}{2\pi}\int_0^t\omega_\mathrm{u}(\tau)\,\mathrm d\tau.
+\label{eq:Robs_int}
+\end{equation}
+Vorteil: funktioniert auch bei kleinen Geschwindigkeiten; Nachteil: Drift.
+Daher Kombination (Komplementär-/Kalman-Filter):
+\begin{equation}
+\hat R_\mathrm{u}=\alpha\,\hat R_\mathrm{u}^{(\mathrm{geschw.})}+(1-\alpha)\,\hat R_\mathrm{u}^{(\mathrm{integr.})}.
+\label{eq:Robs_comb}
+\end{equation}
+
+\subsection{Tänzerregelung}
+Aufgabe: über $\omega_\mathrm{u}$ die Tänzerposition auf $x_d^{\mathrm{ref}}$
+halten. Die Strecke wird als Integrator mit Verzögerung approximiert,
+$G_d(s)\approx K_d/[s(\tau_d s+1)]$. PI-Regler mit Liniengeschwindigkeits-Feedforward:
+\begin{equation}
+v_\mathrm{u}^{\mathrm{ref}}(s)=v_{\mathrm{line}}^{\mathrm{ref}}(s)
++\underbrace{K_{P,d}(x_d^{\mathrm{ref}}-x_d)+\frac{K_{I,d}}{s}(x_d^{\mathrm{ref}}-x_d)}_{\text{Tänzer-Korrektur}},
+\qquad
+\omega_\mathrm{u}^{\mathrm{ref}}=\frac{v_\mathrm{u}^{\mathrm{ref}}}{\hat R_\mathrm{u}}.
+\label{eq:dancer_control}
+\end{equation}
+\emph{Funktionsweise:} sinkt der Tänzer (zu wenig Bahn), erhöht der Regler
+$v_\mathrm{u}$, der Unwinder dreht schneller, der Tänzer steigt wieder.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_dancer.pdf}
+\caption{Abwickler über eine volle Rolle: bei konstanter Bahngeschwindigkeit
+$v_0=R_\mathrm{u}\,\omega_\mathrm{u}$ sinkt der Wickelradius von \SI{400}{\milli\meter}
+auf \SI{50}{\milli\meter} (Kern), die Drehzahl $\omega_\mathrm{u}$ steigt entsprechend
+an. Die geregelte Tänzerposition (Einschub) bleibt im Toleranzband.}
+\label{fig:wh-dancer}
+\end{figure}
+
+\subsection{Zone Tension Control (Infeed)}
+Die Infeed-Walze prägt $T_1$ auf; sie wird als \textbf{S-Wrap} (zwei Walzen mit
+Umschlingung) bzw.\ mit Gegendruckzylinder ausgeführt, um Schlupf zu vermeiden.
+Linearisierte Strecke vom Span Tänzer$\rightarrow$Infeed:
+\begin{equation}
+G_{T_1}(s)=\frac{\tilde T_1(s)}{\tilde v_1(s)}=\frac{EA}{L_1 s+v_0}.
+\label{eq:infeed_plant}
+\end{equation}
+PI-Regler mit Pol-Nullstellen-Kürzung:
+\begin{equation}
+v_1^{\mathrm{ref}}=v_{\mathrm{line}}^{\mathrm{ref}}+K_{P,T_1}(T_1^{\mathrm{ref}}-T_1)+\frac{K_{I,T_1}}{s}(T_1^{\mathrm{ref}}-T_1),\quad
+\frac{K_{I,T_1}}{K_{P,T_1}}=\frac{v_0}{L_1},\;K_{P,T_1}=\frac{\omega_c L_1}{EA}.
+\label{eq:infeed_PI}
+\end{equation}
+
+% ============================ 13 ============================
+\section{Process Spans: 3 Zonen mit Entkopplungsnetzwerk}\label{sec:spans}
+
+\subsection{Modellgleichungen der 3 Spans}
+Mit den Zonenspannungen $T_2,T_3,T_4$ und den Stellgrößen $v_2,v_3,v_4$ (einlaufend
+$T_1$ vom Infeed):
+\begin{align}
+L_2\,\dot{\tilde T}_2 &= EA(\tilde v_2-\tilde v_1)+v_0(\tilde T_1-\tilde T_2),\label{eq:zone1}\\
+L_3\,\dot{\tilde T}_3 &= EA(\tilde v_3-\tilde v_2)+v_0(\tilde T_2-\tilde T_3),\label{eq:zone2}\\
+L_4\,\dot{\tilde T}_4 &= EA(\tilde v_4-\tilde v_3)+v_0(\tilde T_3-\tilde T_4).\label{eq:zone3}
+\end{align}
+Kompakt mit $\mathbf T=(\tilde T_2,\tilde T_3,\tilde T_4)^\top$,
+$\mathbf v=(\tilde v_2,\tilde v_3,\tilde v_4)^\top$: $\dot{\mathbf T}=A\mathbf T+B\mathbf v+\mathbf d$,
+\begin{equation}
+A=\begin{pmatrix}-\tfrac{v_0}{L_2}&0&0\\[1pt]\tfrac{v_0}{L_3}&-\tfrac{v_0}{L_3}&0\\[1pt]0&\tfrac{v_0}{L_4}&-\tfrac{v_0}{L_4}\end{pmatrix},\qquad
+B=\begin{pmatrix}\tfrac{EA}{L_2}&0&0\\[1pt]-\tfrac{EA}{L_3}&\tfrac{EA}{L_3}&0\\[1pt]0&-\tfrac{EA}{L_4}&\tfrac{EA}{L_4}\end{pmatrix}.
+\label{eq:AB}
+\end{equation}
+
+\subsection{Das Kopplungsproblem}
+$B$ ist \emph{nicht} diagonal: eine Änderung $\tilde v_2$ beeinflusst sowohl $T_2$
+(Auslauf Zone~1) als auch $T_3$ (Einlauf Zone~2). Drei lokale PI-Regler regeln
+daher nicht unabhängig --- ein Eingriff bei Regler~2 stört Regler~3.
+
+\begin{merkbox}[Konsequenz]
+Ohne Entkopplung muss jeder Regler defensiv (langsam) ausgelegt werden. Ein
+\textbf{Entkopplungsnetzwerk} macht $B$ effektiv diagonal --- jeder Regler sieht
+nur seine Zone und darf maximal aggressiv ausgelegt werden.
+\end{merkbox}
+
+\subsection{Statisches Entkopplungsnetzwerk}
+Mit virtuellen Stellgrößen $\mathbf u=(u_2,u_3,u_4)^\top$ und $\mathbf v=D\,\mathbf u$,
+sodass $BD$ diagonal wird: $D=B^{-1}B_d$ mit $B_d=\operatorname{diag}(EA/L_2,EA/L_3,EA/L_4)$.
+Mit
+\begin{equation}
+B^{-1}=\frac{1}{EA}\begin{pmatrix}L_2&0&0\\ L_2&L_3&0\\ L_2&L_3&L_4\end{pmatrix}
+\quad\Longrightarrow\quad
+D=B^{-1}B_d=\begin{pmatrix}1&0&0\\ 1&1&0\\ 1&1&1\end{pmatrix}.
+\label{eq:decoupler}
+\end{equation}
+Physikalisch: fordert der Regler von Zone~1 einen Anstieg $u_2$, wird dieser
+simultan an $v_3$ und $v_4$ weitergegeben, damit die Folgezonen ihre Spannung nicht
+ändern. Bemerkenswert: $D$ ist von den Spanlängen \emph{unabhängig} --- das
+kumulative Stellgesetz gilt für beliebige $L_i$, denn $u_i$ kommandiert die
+Geschwindigkeits\emph{differenz} seiner Zone; die Spanlängen stecken
+ausschließlich in den entkoppelten Zonenverstärkungen $BD=B_d=
+\operatorname{diag}(EA/L_i)$ und damit in den Reglergewinnen
+(Gl.~\ref{eq:siso_tuning}):
+\begin{equation}
+v_2=u_2,\qquad v_3=u_2+u_3,\qquad v_4=u_2+u_3+u_4.
+\label{eq:decoupler_equal}
+\end{equation}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_decoupling.pdf}
+\caption{Querkopplung der drei Zonen beim Aufbau von $T_2$ ($30\to\SI{50}{\newton}$).
+\textbf{Links} ohne Entkoppler: die Stellbewegung schlägt voll auf $T_3,T_4$ durch.
+\textbf{Rechts} mit $D=B^{-1}$ (samt Transport-Vorsteuerung): die Folgezonen bleiben
+bei \SI{50}{\newton} stabil.}
+\label{fig:wh-decoupling}
+\end{figure}
+
+\subsection{Grenzen, dynamische Entkopplung und Vorsteuerung}
+Die Matrix $D$ entkoppelt \emph{exakt} nur stationär ($s=0$). Bei schnellen
+Übergängen bleibt die Transport-Querkopplung über den Term $v_0(\tilde T_{i-1}-\tilde T_i)$
+in $A$ bestehen. Eine \emph{dynamische} Entkopplung $D(s)=G^{-1}(s)G_d(s)$ ist
+theoretisch ideal, aber realisierungs- und modellfehlerempfindlich (instabile
+Inverse bei nicht-minimalphasigen Anteilen); sie wird nur tiefpassgefiltert
+eingesetzt. Industrieller Standard ist die \textbf{Sollwert-Vorsteuerung}: aus
+\eqref{eq:tensionlin} nach $\tilde v_i$ aufgelöst,
+\begin{equation}
+\tilde v_i^{\,\mathrm{ff}}=\tilde v_{i-1}+\frac{L_i}{EA}\,\dot{\tilde T}_i^{\,\mathrm{ref}}+\frac{v_0}{EA}\bigl(\tilde T_i^{\mathrm{ref}}-\tilde T_{i-1}^{\mathrm{ref}}\bigr).
+\label{eq:ff}
+\end{equation}
+
+\begin{kernbox}[Praxisempfehlung -- kombinierte Architektur]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item statische Entkopplungsmatrix $D$ als geometrische Basis,
+\item Sollwert-Vorsteuerung $(L_i/EA)\dot T_i^{\mathrm{ref}}$ bei Tension-Rampen,
+\item Liniengeschwindigkeits-Feedforward $v_{\mathrm{line}}^{\mathrm{ref}}$ zu allen Walzen,
+\item PI-Feedback nur für Restfehler und Modellunsicherheit.
+\end{enumerate}
+Die volle $D(s)$ wird selten eingesetzt --- statische Entkopplung $+$ Vorsteuerung
+erreicht praktisch dasselbe bei deutlich höherer Robustheit.
+\end{kernbox}
+
+\begin{merkbox}[Traktionsgrenze: wie viel $\Delta T$ eine Walze übertragen kann]
+Jede Stellbewegung des Entkopplers und jede Zonen-Solldifferenz muss von der
+Walze per Reibung übertragen werden. Aus der Capstan-Gleichung
+\eqref{eq:capstan} folgt die harte Obergrenze je Walze
+\begin{equation*}
+\Delta T_{\max}\;=\;T_{\mathrm{in}}\bigl(e^{\mu\theta}-1\bigr).
+\end{equation*}
+Zahlenbeispiel: $\mu=0{,}3$, $\theta=180^\circ$
+$\Rightarrow e^{\mu\theta}\approx2{,}57$, bei $T_{\mathrm{in}}=\SI{30}{\newton}$
+also $\Delta T_{\max}\approx\SI{47}{\newton}$ --- komfortabel. Bei glatter,
+beschichteter oder feuchter Bahn ($\mu\approx0{,}1$) schrumpft die Grenze auf
+$\Delta T_{\max}\approx\SI{11}{\newton}$: ein Zonensprung $30\to\SI{50}{\newton}$
+ist dann \emph{nicht mehr schlupffrei} übertragbar. Wird die Grenze verletzt,
+rutscht die Bahn, die Randbedingung $v_{\mathrm{Bahn}}=v_{\mathrm{Walze}}$ (A2)
+fällt, benachbarte Zonen verschmelzen --- Tension- \emph{und} Registerregelung
+verlieren ihre Stellglieder. Abhilfe: Umschlingung erhöhen (S-Wrap), Nip
+schließen, raue Bezüge, oder Solldifferenzen auf mehrere Walzen verteilen.
+\end{merkbox}
+
+\subsection{Entkoppelte SISO-Strecken und Regler}
+Nach Entkopplung ist jeder Tension-Kanal eine Strecke erster Ordnung:
+\begin{equation}
+G_{T_i}(s)=\frac{EA/L_i}{s+v_0/L_i}=\frac{EA}{L_i s+v_0},\qquad
+u_i=K_{P,i}(T_i^{\mathrm{ref}}-T_i)+\frac{K_{I,i}}{s}(T_i^{\mathrm{ref}}-T_i).
+\label{eq:siso}
+\end{equation}
+Pol-Nullstellen-Auslegung mit Bandbreite $\omega_c$ ($10\text{--}\SI{50}{\radian\per\second}$):
+\begin{equation}
+\frac{K_{I,i}}{K_{P,i}}=\frac{v_0}{L_i},\qquad
+K_{P,i}=\frac{\omega_c L_i}{EA},\qquad
+K_{I,i}=\frac{\omega_c v_0}{EA},\qquad
+G_{\mathrm{cl},i}(s)=\frac{\omega_c}{s+\omega_c}.
+\label{eq:siso_tuning}
+\end{equation}
+
+% ============================ 14 ============================
+\section{Outfeed- und Winder-Bereich}\label{sec:winder}
+
+\subsection{Aufgabenstellung und Durchmesserschätzer}
+Am Winder muss eine definierte Aufwickelspannung $T_5$ erzeugt werden, während
+$R_\mathrm{w}(t)$ steigt; die Spannung wird mit wachsendem Radius oft reduziert
+(\emph{Taper Tension}), um inneres Bahnverdrücken zu vermeiden. Der Schätzer ist
+analog zum Unwinder:
+\begin{equation}
+\hat R_\mathrm{w}(s)=\frac{1}{T_R s+1}\cdot\frac{v_4(s)}{\omega_\mathrm{w}(s)}
+\quad\text{oder}\quad
+\hat R_\mathrm{w}(t)=R_{\mathrm{w},0}+\frac{h}{2\pi}\int_0^t\omega_\mathrm{w}(\tau)\,\mathrm d\tau.
+\label{eq:Rw}
+\end{equation}
+
+\subsection{Taper Tension}
+Die Aufwickelspannung wird mit wachsendem Radius reduziert:
+\begin{equation}
+T_5^{\mathrm{ref}}(R_\mathrm{w})=T_{5,0}\left(1-\tau_p\,\frac{R_\mathrm{w}-R_{\mathrm{core}}}{R_{\mathrm{w,max}}-R_{\mathrm{core}}}\right),
+\label{eq:taper}
+\end{equation}
+mit Anfangsspannung $T_{5,0}$ am Kern und Taper-Prozentsatz $\tau_p\in[0,1]$
+(typisch $0{,}2\text{--}0{,}5$). Alternativ hyperbolisch
+$T_5^{\mathrm{ref}}=T_{5,0}R_{\mathrm{core}}/R_\mathrm{w}$ oder stufenweise.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_taper.pdf}
+\caption{Taper-Tension am Wickler. \textbf{Links} Sollspannung über dem Wickelradius
+(linear mit $\tau_p=0{,}3$ bzw.\ hyperbolisch). \textbf{Rechts} das resultierende
+Wickelmoment $\tau_\mathrm{w}=R_\mathrm{w}T_5$: beim linearen Taper steigt es trotz
+fallender Spannung mit dem Radius, beim hyperbolischen bleibt es konstant
+($R_\mathrm{w}\cdot T_{5,0}R_\mathrm{core}/R_\mathrm{w}=\text{const}$).}
+\label{fig:wh-taper}
+\end{figure}
+
+\subsection{Winder-Regelung (Torque Mode mit Feedforward)}
+Statisch gilt $\tau_\mathrm{w}=R_\mathrm{w}T_5$; bei Beschleunigung trägt das
+Trägheitsmoment bei. Mit Feedforward und (bei vorhandener Load Cell)
+Feedback-Anteil sowie Gain-Scheduling:
+\begin{equation}
+\tau_\mathrm{w}(t)=\underbrace{\hat R_\mathrm{w}T_5^{\mathrm{ref}}+\hat J_\mathrm{w}\dot\omega_\mathrm{w}^{\mathrm{ref}}+c_r\omega_\mathrm{w}}_{\text{Feedforward}}
++\underbrace{K_{P,\mathrm w}(T_5^{\mathrm{ref}}-T_5)+K_{I,\mathrm w}\!\int(T_5^{\mathrm{ref}}-T_5)\,\mathrm dt}_{\text{Feedback}},
+\label{eq:winder}
+\end{equation}
+\begin{equation}
+\hat J_\mathrm{w}=J_{\mathrm{core}}+\frac{\pi}{2}\rho b\bigl(\hat R_\mathrm{w}^4-R_{\mathrm{core}}^4\bigr),\qquad
+K_{P,\mathrm w}(t)=K_{P,\mathrm w}^{(\mathrm{nom})}\cdot\frac{\hat R_\mathrm{w}(t)}{R_{\mathrm{w,nom}}}.
+\label{eq:winder_gs}
+\end{equation}
+Die \emph{Richtung} des Gain-Schedulings folgt aus dem Einspeisepunkt des
+Reglerausgangs: Im Torque-Mode \eqref{eq:winder} gilt statisch
+$\partial T_5/\partial\tau_\mathrm{w}=1/R_\mathrm{w}$ --- die
+Streckenverstärkung \emph{fällt} mit dem Radius, also muss
+$K_{P,\mathrm w}\propto\hat R_\mathrm{w}$ \emph{steigen}, damit die
+Schleifenverstärkung $K_{P,\mathrm w}/R_\mathrm{w}$ konstant bleibt. Gibt der
+Zugregler stattdessen eine \emph{Drehzahl}-Korrektur aus (Speed-Mode-Wickler),
+kehrt es sich um: $\Delta v=\hat R_\mathrm{w}\,\Delta\omega$ verstärkt mit
+dem Radius, dort also $K_P\propto1/\hat R_\mathrm{w}$. Beide Konventionen
+finden sich in Herstellerdokumentationen --- entscheidend ist, \emph{wo} der
+Reglerausgang eingespeist wird.
+
+\subsection{Outfeed-Walze als Master}
+Die Outfeed-Walze gibt die Liniengeschwindigkeit vor und wird \emph{nicht} zur
+Tension-Regelung verwendet: $v_4$ folgt direkt $v_{\mathrm{line}}^{\mathrm{ref}}$.
+Die Stellgröße $u_4$ wird nur als kleiner Korrekturanteil addiert oder auf $0$
+gesetzt, wenn die Outfeed strikt als Master arbeitet. Dadurch entsteht eine
+eindeutige Geschwindigkeitsreferenz für die ganze Linie.
+
+% ============================ BAHNSPEICHER ============================
+\section{Bahnspeicher (Akkumulator) und Splice-Strategien}\label{sec:accu}
+
+Rollen sind endlich --- alle 60--120 Minuten steht ein Rollenwechsel an. Soll
+der Prozess (Druck, Beschichtung, Trocknung) dabei \emph{nicht} anhalten,
+braucht die Linie entweder einen \textbf{Bahnspeicher} für den
+Nullgeschwindigkeits-Splice oder einen \textbf{Revolverwickler} für den
+fliegenden Splice.
+
+\subsection{Kinematik und Zugphysik des Speichers}
+Ein Akkumulator (Festoon) führt die Bahn in $n$ Schlaufen über zwei
+Walzenreihen, deren Abstand ein verfahrbarer Wagen einstellt. Gespeicherte
+Bahnlänge und Wagenposition sind über die Schlaufenzahl gekoppelt:
+\begin{equation}
+L_\mathrm{sp}=2n\,x,\qquad
+\dot L_\mathrm{sp}=v_\mathrm{in}-v_\mathrm{out}
+\;\;\Longrightarrow\;\;
+\dot x=\frac{v_\mathrm{in}-v_\mathrm{out}}{2n}.
+\label{eq:accu_kin}
+\end{equation}
+Der Speicher ist ein \emph{Integrator} zwischen Ein- und Auslauf --- dieselbe
+Struktur wie der Tänzer (Abschn.~\ref{sec:taenzer}), nur mit metergroßem Hub.
+Auch die Zugeinprägung funktioniert gleich: Die Wagenkraft $F_\mathrm{w}$
+verteilt sich auf alle Schlaufen,
+\begin{equation}
+T=\frac{F_\mathrm{w}-m_\mathrm{w}\,g}{2n},
+\label{eq:accu_T}
+\end{equation}
+ein (meist pneumatisch) kraftgeregelter Wagen prägt also den Bahnzug
+\emph{passiv} ein --- im Speicher selbst ist keine schnelle Zugregelung nötig.
+
+\subsection{Splice-Ablauf und Auslegung}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_accu.pdf}
+\caption{Splice-Zyklus des Bahnspeichers ($v_0=\SI{1.67}{\meter\per\second}$,
+$n=10$ Schlaufen, $L_\mathrm{sp,max}=\SI{40}{\meter}$). Während Rampe und
+Klebung ($\approx\SI{22}{\second}$) steht der Abwickler; der Speicher entleert
+sich mit Liniengeschwindigkeit bis auf die Mindestreserve und wird anschließend
+mit $1{,}3\,v_\mathrm{line}$ in $\approx\SI{70}{\second}$ nachgefüllt. Die
+Prozessseite läuft durchgehend mit konstantem $v_\mathrm{line}$ und konstantem
+Zug.}
+\label{fig:wh-accu}
+\end{figure}
+
+Die Auslegung folgt aus drei Zahlen:
+\begin{equation}
+L_\mathrm{sp,nutz}\;\ge\;v_\mathrm{line}\,t_\mathrm{splice},
+\qquad
+x_\mathrm{max}=\frac{L_\mathrm{sp,max}}{2n},
+\qquad
+v_\mathrm{in,max}=v_\mathrm{line}\,(1+\rho).
+\label{eq:accu_dim}
+\end{equation}
+Beispiel: $t_\mathrm{splice}=\SI{22}{\second}$ (Rampe $+$ Stillstandsklebung)
+bei $v_\mathrm{line}=\SI{1.67}{\meter\per\second}$ verlangt
+$\approx\SI{37}{\meter}$ Nutzinhalt; mit $n=10$ ist das ein Wagenhub von nur
+\SI{1.9}{\meter}. Die Nachfüllreserve $\rho$ (hier $30\,\%$) bestimmt, wie
+schnell der Speicher wieder splicebereit ist --- und damit die minimal
+zulässige Restlaufzeit der nächsten Rolle.
+
+\subsection{Regelung: Kaskade um den Integrator}
+Geregelt wird die \textbf{Wagenposition} (der Füllstand), Stellgröße ist die
+\textbf{Abwicklergeschwindigkeit}:
+\begin{equation}
+v_\mathrm{in}^{\mathrm{ref}}
+= v_\mathrm{line}
++ 2n\,K_{P,x}\,(x^{\mathrm{ref}}-x),
+\label{eq:accu_ctrl}
+\end{equation}
+also Liniengeschwindigkeits-Feedforward plus langsame Positionsrückführung ---
+identisch zur Tänzerkaskade (Abschn.~\ref{sec:taenzer}), nur mit Zeitkonstanten
+im Zehn-Sekunden-Bereich. Ein P-Regler genügt: die Strecke ist ein reiner
+Integrator, und der Füllstand darf wandern --- er \emph{soll} ja Störungen
+schlucken.
+
+\begin{merkbox}[Der Speicher ist der wichtigste Tiefpass der Linie]
+Alles, was am Abwickler passiert --- Rollenexzentrizität, Splice-Stöße,
+Restrollen-Unwucht, Wechsel der Wickelhärte --- erreicht den Prozess nur noch
+als Füllstandsänderung des Speichers, nicht als Zugstörung. Wer Register- und
+Beschichtungsqualität ernst nimmt, entkoppelt den Abwickler über einen
+Speicher (oder investiert in einen Revolverwickler): Beim
+\emph{fliegenden Splice} klebt ein rotierender Revolver die neue Rolle bei
+voller Bahngeschwindigkeit an --- kein Speicher nötig, dafür Klebetechnik
+unter Zeitdruck und ein kurzer, unvermeidbarer Zugtransient, den die
+Zonenregelung abfangen muss.
+\end{merkbox}
+
+% ============================ BAHNRISS ============================
+\section{Bahnrisserkennung und Stoppstrategien}\label{sec:break}
+
+Der Bahnriss ist der teuerste Einzelfehler einer R2R-Linie: Bahnsalat um
+rotierende Walzen, Wickelaufbau in Sekunden, im Trockner Brandgefahr.
+Entscheidend sind drei Fragen: \emph{Wie schnell erkenne ich ihn? Wo ist er?
+Und wer dreht danach noch wie weiter?}
+
+\subsection{Erkennungsmethoden}
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item \textbf{Zugeinbruch (Lastzelle):} Reißt die Bahn, kollabiert der Zug der
+betroffenen Zone innerhalb \emph{eines} Spanntransports
+$\tau=L/v_0\approx\SI{0.3}{\second}$ auf null. Kriterium:
+$T<T_\mathrm{min}$ für länger als ein Entprellfenster
+($\sim 50\ldots\SI{100}{\milli\second}$) --- schnell, ohne Zusatzsensorik,
+und über die Zonenzuordnung bereits \emph{lokalisierend}.
+\item \textbf{Tänzer am Anschlag:} Der Tänzer fährt schlagartig in die
+Endlage --- robustes Backup im Unwind-Bereich.
+\item \textbf{Antriebsmoment-Plausibilität:} Am momentengeregelten Wickler
+fällt das erforderliche Moment auf den Verlustanteil
+(Gl.~\ref{eq:winder}: $\tau_\mathrm{w}\to\tau_\mathrm{Verlust}$);
+an Geschwindigkeitsachsen springt der Stromistwert. Erkennen ohne
+jede Bahnsensorik.
+\item \textbf{Direkte Bahnsensoren} (optisch, kapazitiv, Ultraschall) je Zone
+und vor/nach dem Trockner: präziseste Lokalisierung, Pflicht überall dort,
+wo ein loses Bahnende Schaden anrichtet.
+\end{enumerate}
+
+\subsection{Reaktionsstrategie: die Stoppmatrix}
+Nach der Erkennung gilt: \emph{nicht alle Antriebe gleich behandeln} --- die
+richtige Reaktion hängt davon ab, wo der Riss liegt:
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item \textbf{Stromauf des Risses} (Bahn noch gespannt bis zum Riss): Achsen
+auf gemeinsamer Schnellrampe stillsetzen; der \emph{Abwickler} muss aktiv
+mitbremsen, sonst schiebt seine Trägheit lose Bahn nach
+(Schlaufen $\to$ Aufwickeln um Walzen).
+\item \textbf{Stromab des Risses} (loses Bahnende läuft in den Prozess): so
+schnell wie möglich \emph{aus} der Maschine fördern --- der
+\emph{Aufwickler} läuft mit reduziertem Zug \emph{weiter}, bis das Ende
+aufgenommen ist; erst dann stoppen. Ein sofort stehender Aufwickler
+garantiert Bahnsalat im Prozessteil.
+\item \textbf{Zonenisolation:} Klemmstellen (Nips) geschlossen halten, damit
+der Riss nicht „durchgereicht`` wird; Trocknerzonen sofort auf Notabluft.
+\end{itemize}
+
+\subsection{Koordinierte Stopprampen --- auch ohne Riss}
+Jeder Halt (geplant oder Not-Aus) muss \textbf{zuggeführt} erfolgen: alle
+Geschwindigkeitsachsen fahren \emph{dieselbe} Rampe, die Wickler führen ihr
+Trägheitsmoment nach. Die maximale Verzögerung $a_{\max}$ limitiert das
+verfügbare Wicklermoment bei \emph{voller} Rolle ($J\propto R^4$!):
+\begin{equation}
+\tau_{\max}\;\ge\;R\,T+\frac{J(R)}{R}\,a
+\quad\Longrightarrow\quad
+a_{\max}=\frac{\bigl(\tau_{\max}-R\,T\bigr)\,R}{J(R)}.
+\label{eq:amax}
+\end{equation}
+Zahlenbeispiel: $\tau_{\max}=\SI{60}{\newton\meter}$, $R=\SI{0.4}{\meter}$,
+$T=\SI{50}{\newton}$, $J=\SI{12}{\kilogram\meter\squared}$
+$\Rightarrow a_{\max}\approx\SI{1.3}{\meter\per\second\squared}$ --- die
+volle Rolle, nicht der Prozess, bestimmt die Notrampe. Wird schneller
+gebremst, reißt der Zug am Wickler ab (Schlaufe) oder die Bahn (Überzug
+stromauf).
+
+\subsection{Prävention}
+Risse kündigen sich häufig an: \textbf{Zugüberwachung} gegen die
+Materialgrenze ($T<\sigma_\mathrm{zul}A/S$ mit Sicherheitsfaktor
+$S\approx3\ldots5$), \textbf{lokale Zugabsenkung beim Klebestellendurchlauf}
+(das Material- und Splice-Tracking aus Abschn.~\ref{sec:startupnum} liefert
+den Zeitpunkt frei Haus --- die Klebestelle trägt nur einen Bruchteil der
+Bahnfestigkeit), und \textbf{Kantenriss-Detektion} per Kamera vor kritischen
+Zonen, denn fast jeder Vollriss beginnt als Kantenanriss.
+
+\begin{merkbox}[Die drei Fragen nach dem Riss]
+\textbf{Wo?} Zonenweise Zug- und Bahnsensorik lokalisiert in einem
+Spanntransport. \textbf{Wer dreht weiter?} Stromauf bremsen (Abwickler aktiv),
+stromab ausfördern (Aufwickler mit Restzug weiter). \textbf{Wie schnell?}
+Rampengrenze \eqref{eq:amax} aus Wicklermoment und voller Rolle --- vorab
+gerechnet und als Parametersatz hinterlegt, nicht im Ereignisfall
+improvisiert.
+\end{merkbox}
+
+% ============================ 15 ============================
+\section{Gesamtarchitektur im Überblick}\label{sec:overview}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Bereich} & \textbf{Messung} & \textbf{Sollwert} & \textbf{Regler}\\
+\midrule
+Unwinder & $x_d,\omega_\mathrm{u}$ & $x_d^{\mathrm{ref}}$ & PI $+$ $\hat R_\mathrm{u}$-Schätzer\\
+Speicher & $x$ (Wagen) & $x^{\mathrm{ref}}$ & P $+$ $v_\mathrm{line}$-FF (Gl.~\ref{eq:accu_ctrl})\\
+Infeed & $T_1$ & $T_1^{\mathrm{ref}}$ & PI\\
+Zone 1 & $T_2$ & $T_2^{\mathrm{ref}}$ & PI $+$ Entkoppler $D$\\
+Zone 2 & $T_3$ & $T_3^{\mathrm{ref}}$ & PI $+$ Entkoppler $D$\\
+Zone 3 & $T_4$ & $T_4^{\mathrm{ref}}$ & PI $+$ Entkoppler $D$\\
+Outfeed & $v_4$ & $v_{\mathrm{line}}^{\mathrm{ref}}$ & Master (Speed-PI)\\
+Winder & $T_5,\omega_\mathrm{w}$ & $T_5^{\mathrm{ref}}(\hat R_\mathrm{w})$ & PI $+$ FF $+$ Gain-Scheduling\\
+\bottomrule
+\end{tabular}
+\caption{Tabellarische Reglerübersicht des gesamten R2R-Systems.}
+\label{tab:regleruebersicht}
+\end{table}
+
+\paragraph{Reihenfolge der Inbetriebnahme (Kurzform, vgl.\ Abschn.~\ref{sec:startupnum}).}
+(1)~innere Drehzahlschleifen einzeln einstellen; (2)~Master-Walze (Outfeed)
+festlegen; (3)~Durchmesserschätzer initialisieren; (4)~Tänzerregelung testen;
+(5)~Infeed-Tension; (6)~Process Spans zunächst ohne Entkopplung; (7)~$D$
+aktivieren, Verstärkungen erhöhen; (8)~Winder mit FF, dann Feedback;
+(9)~Taper aktivieren.
+
+\paragraph{Häufige Fehlerquellen.} Vorzeichenfehler im Entkoppler
+($\rightarrow$ instabile Tension-Regelung); driftender Durchmesserschätzer
+(Integrations-Bias); zu aggressive Taper-Funktion (Faltenbildung); Tänzer am
+Anschlag (Endschalter-Logik nötig); Schlupf an Infeed/Outfeed (Capstan-Bedingung
+verletzt --- hier hilft der Gegendruckzylinder).
+
+\paragraph{Erweiterungen über die kaskadierte PI-Struktur hinaus.}
+LQR (optimale Mehrgrößenregelung), $H_\infty$ (robust gegen $J,R$-Variationen),
+MPC (Stellgrößenbeschränkungen, vorausschauend), adaptive Regelung
+(Materialwechsel), Sliding Mode (robust gegen Stick-Slip).
+
+% ============================ 16 ============================
+\section{Start-Up-Prozedur mit Zahlenbeispiel}\label{sec:startupnum}
+
+Dieses Kapitel zeigt anhand der linearisierten Tension-DGL, wie eine Anlage mit
+Unwinder, drei Process-Zonen und Winder schrittweise auf Produktionsbetrieb
+gebracht wird.
+
+\subsection{Die Schlüsselgleichung und der Draw}
+Im stationären Zustand ($\dot{\tilde T}_i=0$) folgt aus \eqref{eq:tensionlin}:
+\begin{kernbox}[Der zentrale Zusammenhang -- der „Draw``]
+\begin{equation}
+\tilde v_i-\tilde v_{i-1}=\frac{v_0}{EA}\bigl(\tilde T_i-\tilde T_{i-1}\bigr).
+\label{eq:draw}
+\end{equation}
+Um eine Spannungsdifferenz $\Delta T$ aufzubauen, genügt eine \emph{winzige}
+Geschwindigkeitsdifferenz $\Delta v=(v_0/EA)\,\Delta T$ --- klein, weil $EA\gg T$.
+\end{kernbox}
+
+\subsection{Zahlenbeispiel zur Größenordnung}
+Mit $v_0=\SI{100}{\meter\per\minute}\approx\SI{1.67}{\meter\per\second}$,
+$EA=\SI{10000}{\newton}$ (PET-Folie \SI{50}{\micro\meter}$\times$\SI{500}{\milli\meter}$\times\SI{4}{\giga\pascal}$)
+und $\Delta T=\SI{20}{\newton}$:
+\begin{equation}
+\Delta v=\frac{v_0}{EA}\,\Delta T=\frac{1{,}67}{10000}\cdot 20=\SI{3.3e-3}{\meter\per\second}.
+\label{eq:draw_num}
+\end{equation}
+Das sind nur $0{,}2\,\%$ der Liniengeschwindigkeit --- genau deshalb funktioniert
+Speed-based Tension Control.
+
+\subsection{Konfiguration des Beispielsystems}
+Vier Walzen $v_1\dots v_4$, drei Zonen dazwischen ($T_2,T_3,T_4$); Outfeed $v_4$ als
+Master; gleiche Spanlängen $L$ (vereinfachte Entkopplungsmatrix);
+Sollspannungen $T_2^{\mathrm{ref}}=T_3^{\mathrm{ref}}=T_4^{\mathrm{ref}}=\SI{50}{\newton}$;
+vom Infeed $T_1\approx\SI{30}{\newton}$.
+
+\subsection{Schritt 1 -- synchroner Speedlauf}
+Alle Antriebe im Speed-Mode, $v_1=v_2=v_3=v_4=v_{\mathrm{line}}^{\mathrm{ref}}$
+(niedrig, z.\,B.\ \SI{10}{\meter\per\minute}). Mit $\tilde v_i=\tilde v_{i-1}$
+verschwindet der $EA$-Term, die DGL wird ein reines Transportglied:
+$L_i\dot{\tilde T}_i=v_0(\tilde T_{i-1}-\tilde T_i)$. Resultat:
+$T_2=T_3=T_4=T_1\approx\SI{30}{\newton}$ --- die Infeed-Spannung wandert durch alle
+Zonen, aktiv aufgebaut wird nichts.
+
+\subsection{Schritt 2 -- Tension in Zone 1 aufbauen}
+Erforderlich $\Delta v_{12}=(v_0/EA)(T_2-T_1)=\SI{3.3e-3}{\meter\per\second}$.
+
+\paragraph{Naiver Ansatz (ohne Entkopplung).} Dreht man nur $v_2$ schneller, bleibt
+$v_3$ unverändert, also $v_3-v_2=-\Delta v_{12}$ und damit $T_3-T_2=-\SI{20}{\newton}$:
+$T_3$ \emph{sinkt} um genau so viel, wie $T_2$ aufgebaut wurde. Diese Querkopplung
+verhindert der Entkoppler.
+
+\paragraph{Mit Entkopplung.} Gibt Regler~1 die Stellgröße $u_2=\Delta v_{12}$ aus,
+werden alle nachfolgenden Walzen ebenfalls um $\Delta v_{12}$ schneller:
+\begin{equation}
+\begin{aligned}
+\text{Zone 1: }&\; v_2-v_1=\Delta v_{12}\;\Rightarrow\;T_2\!\uparrow\!\SI{50}{\newton};\\
+\text{Zone 2/3: }&\; v_3-v_2=u_3=0,\quad v_4-v_3=u_4=0\;\Rightarrow\;T_3,T_4\text{ stabil.}
+\end{aligned}
+\end{equation}
+Praxis: $T_2^{\mathrm{ref}}$ als Rampe ($5\text{--}\SI{10}{\second}$) hochfahren,
+PI-Regler aktivieren; durch $D$ bekommen $v_3,v_4$ automatisch denselben Aufschlag.
+
+\subsection{Schritt 3--4 -- Zonen 2 und 3}
+Analog. Für $T_3^{\mathrm{ref}}=T_2^{\mathrm{ref}}$ wird die Spannung einfach
+durchgereicht ($u_3\approx0$); für eine höhere Sollspannung
+$\Delta v_{23}=(v_0/EA)(T_3-T_2)$, mit Entkopplung $v_3=u_2+u_3$, $v_4$ folgt
+automatisch. Zone 3 ebenso über $u_4=(v_0/EA)(T_4^{\mathrm{ref}}-T_3^{\mathrm{ref}})$.
+
+\begin{merkbox}[Was die PI-Regler automatisch tun]
+Der Regler vergleicht Soll und Ist, erhöht/senkt $u_i$ und \emph{findet den
+richtigen Draw von selbst} --- ohne dass $v_0/EA$ exakt bekannt sein muss.
+Voraussetzung: stabile Auslegung (Pol-Nullstellen-Kürzung), aktiver Entkoppler,
+keine groben Störungen.
+\end{merkbox}
+
+\subsection{Schritt 5 -- Liniengeschwindigkeit erhöhen}
+Erst jetzt $v_{\mathrm{line}}^{\mathrm{ref}}$ hochfahren. Die Entkopplungsmatrix
+gibt die Geschwindigkeitssprünge gleichmäßig an alle Walzen weiter; bei schnellen
+Rampen hilft die Sollwert-Vorsteuerung $(L_i/EA)\dot T_i^{\mathrm{ref}}$.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Schritt} & \textbf{Aktion} & \textbf{Beobachtung}\\
+\midrule
+1: Speedlauf & alle $v_i=v_{\mathrm{line}}^{\mathrm{ref}}$ & Restspannung durchgereicht\\
+2: Zone 1 & $T_2^{\mathrm{ref}}$ rampen & $T_2\uparrow$, $T_3,T_4$ stabil\\
+3: Zone 2 & $T_3^{\mathrm{ref}}$ rampen & $T_3\uparrow$, $T_2$ stabil\\
+4: Zone 3 & $T_4^{\mathrm{ref}}$ rampen & $T_4\uparrow$, $T_2,T_3$ stabil\\
+5: Speedrampe & $v_{\mathrm{line}}^{\mathrm{ref}}\uparrow$ & alle $T_i$ konstant\\
+\bottomrule
+\end{tabular}
+\caption{Übersicht der Start-Up-Schritte.}
+\label{tab:startup}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_wh_startup.pdf}
+\caption{Simulierte Start-Up-Prozedur (geregeltes 3-Zonen-Modell, $T_1\approx\SI{30}{\newton}$).
+Nach dem synchronen Speedlauf werden $T_2,T_3,T_4$ sequentiell auf \SI{50}{\newton}
+gerampt; der aktive Entkoppler hält die jeweils nicht adressierten Zonen stabil. In
+der abschließenden Speedrampe bleiben alle Spannungen konstant.}
+\label{fig:wh-startup}
+\end{figure}
+
+\begin{kernbox}[Das Grundprinzip in einem Satz]
+Geschwindigkeitsdifferenzen sind winzig (Promille bis Prozent), aber sie reichen
+zur Spannungsregelung --- weil $EA\gg T$. Die Entkopplungsmatrix sorgt dafür, dass
+die Stellgrößen $u_i$ jede Zone unabhängig beeinflussen, sodass die Tensions
+sequentiell und sauber aufgebaut werden.
+\end{kernbox}
+
+\noindent\textbf{Wichtige Praxis-Hinweise:} (1)~niemals alle Tension-Regler
+gleichzeitig aktivieren --- immer Zone 1, dann 2, dann 3; (2)~Tension-Sollwerte
+stets als Rampe, nie als Sprung; (3)~Liniengeschwindigkeit erst erhöhen, wenn alle
+Tensions stabil sind; (4)~Probleme in Zone 2/3 haben oft ihre Ursache in Zone 1
+(Querkopplung); (5)~$u_2$ wirkt durch Entkopplung auf alle Folgezonen (richtig so),
+ein lokales $u_3$ aber nicht zurück auf Zone 1.
+
+\begin{merkbox}[Parameter wandern mit der Bahn: Splice- und Materialtracking]
+Nach einem Rollenwechsel (Splice) ändert sich mit dem Material auch $EA$ ---
+und damit Streckenverstärkung, Vorsteuerfaktoren $(L_i/EA)$ und der Draw
+$\Delta v_{12}=(v_0/EA)\Delta T$. Diese Parameter dürfen \emph{nicht} global
+zum Splice-Zeitpunkt umgeschaltet werden: das neue Material erreicht Zone~3
+erst, wenn es die Bahnstrecke dorthin zurückgelegt hat. Ein
+\textbf{Längenzähler} verfolgt die Klebestelle vom Erkennungsort durch die
+Maschine; jede Zone schaltet ihre $EA$-abhängigen Parameter genau dann um,
+wenn der Zähler \emph{ihren} Bereich passiert. Dasselbe Transportglied steuert
+in der Schwesterausarbeitung das Splice-Tracking der Registerregelung.
+\end{merkbox}
+
+% ============================ 17 ============================
+\section{Zusammenfassung -- das komplette R2R-Modell}\label{sec:zusammenfassung}
+
+\begin{kernbox}[Vollständiger Satz der Modellgleichungen]
+\begin{align}
+\text{Material:} &\quad T=EA\,\varepsilon \tag{M1}\\
+\text{Kinematik:} &\quad v_i=R_i\,\omega_i \tag{M2}\\
+\text{Tension-DGL:} &\quad L_i\dot T_i=EA(v_i-v_{i-1})+v_{i-1}T_{i-1}-v_iT_i \tag{M3}\\
+\text{Walzendynamik:} &\quad J_i\dot\omega_i=\tau_i-R_i(T_i-T_{i-1})-c_{r,i}\omega_i \tag{M4}\\
+\text{Wickelradius:} &\quad \dot R=\pm\,\tfrac{h\omega}{2\pi} \tag{M5}\\
+\text{Wickel-Trägheit:} &\quad J(t)=J_{\mathrm{core}}+\tfrac{\pi}{2}\rho b(R^4-R_{\mathrm{core}}^4) \tag{M6}\\
+\text{Tänzer:} &\quad m_d\ddot x_d+c_d\dot x_d+k_d x_d=2T\cos\alpha-F_g+F_{\mathrm{act}} \tag{M7}\\
+\text{Register:} &\quad \dot e_i=v_0(\varepsilon_i-\varepsilon_{i-1}(t-\Tt))+(v_i-v_{i-1}(t-\Tt)) \tag{M8}\\
+\text{Capstan-Limit:} &\quad T_{\mathrm{out}}/T_{\mathrm{in}}\le e^{\mu\theta} \tag{M9}\\
+\text{Speicher:} &\quad \dot L_\mathrm{sp}=v_\mathrm{in}-v_\mathrm{out},\;\; T=\tfrac{F_\mathrm{w}-m_\mathrm{w}g}{2n} \tag{M10}\\
+\text{Stopprampe:} &\quad a_{\max}=\bigl(\tau_{\max}-RT\bigr)R/J(R) \tag{M11}
+\end{align}
+\end{kernbox}
+
+\begin{merkbox}[Fünf häufige Irrtümer --- und was stattdessen gilt]
+\begin{enumerate}[leftmargin=1.5em, itemsep=3pt, topsep=2pt]
+\item \emph{„Zug regelt man über die Geschwindigkeit.``} --- Zug entsteht aus
+Geschwindigkeits-\emph{Differenzen} im Promillebereich (M1--M3); die
+absoluten Drehzahlen gehören der Königswelle, die Differenzen der
+Zugregelung.
+\item \emph{„Tänzer und Lastzelle sind austauschbar.``} --- Der Tänzer
+\emph{prägt} den Zug ein (Speicher $+$ mechanischer Tiefpass), die
+Lastzelle \emph{misst} ihn nur. Die Wahl bestimmt die gesamte
+Regelstruktur (Abschn.~\ref{sec:taenzer}).
+\item \emph{„Der Wickler braucht $\tau=R\,T$.``} --- Nur stationär. Bei jeder
+Rampe dominiert $J(R)\,\dot\omega$ mit $J\propto R^4$ (M6); ohne
+Trägheits-Feedforward bricht der Zug bei jeder Beschleunigung ein.
+\item \emph{„Schneller stoppen ist sicherer.``} --- Die \emph{volle} Rolle
+begrenzt $a_{\max}$ (M11); wer schneller bremst, produziert Schlaufen am
+Wickler oder reißt die Bahn stromauf.
+\item \emph{„Jede Zone hat ihren Regler, also sind sie unabhängig.``} ---
+Ohne Entkoppler wirkt jede Stellbewegung auf alle Folgezonen; Probleme in
+Zone~2/3 haben ihre Ursache meist in Zone~1 (Abb.~\ref{fig:wh-decoupling}).
+\end{enumerate}
+\end{merkbox}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}cl@{}}
+\toprule
+\textbf{Annahme} & \textbf{Inhalt}\\
+\midrule
+A1 & kleine Dehnungen $\varepsilon<\SI{1}{\percent}$, lineare Theorie\\
+A2 & schlupffreier Bahn-Walze-Kontakt (no-slip / Nip)\\
+A3 & Volumenkonstanz / Massenerhaltung bei Dehnung\\
+A4 & kleine Geschwindigkeitsdifferenzen, $v_i\approx v_0$\\
+A5 & $T_0\ll EA$ (Linearisierung)\\
+A6 & symmetrische Tänzer-Umlenkung\\
+A7 & konstante Materialparameter $E,\rho$ (kein Temp.-Einfluss)\\
+\bottomrule
+\end{tabular}
+\caption{Annahmen-Übersicht des Modells.}
+\label{tab:annahmen}
+\end{table}
+
+\begin{merkbox}[Praktische Schritt-für-Schritt-Empfehlung]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item mit linearisierten Einzelsegment-Modellen \eqref{eq:tensionlin} starten,
+\item Arbeitspunkt $(T_0,v_0)$ definieren,
+\item kaskadierte PI-Regelung: Strom $\rightarrow$ Drehzahl $\rightarrow$ Tension,
+\item Feedforward für Wickelradius- und Trägheitsänderungen,
+\item Registerregelung: Smith-Prädiktor oder MPC zur Totzeit-Kompensation,
+\item bei Bedarf Zustandsregler (LQR) für gekoppelte Mehrgrößensysteme.
+\end{enumerate}
+\end{merkbox}
+
+% ============================ QUELLEN ============================
+\section*{Weiterführende Literatur}
+\addcontentsline{toc}{section}{Weiterführende Literatur}
+\small
+\begin{thebibliography}{9}
+\bibitem{brandenburg1971} G.~Brandenburg, \emph{Über das dynamische Verhalten
+durchlaufender elastischer Stoffbahnen}, TU München, 1971.
+\bibitem{shelton1968} J.~J.~Shelton, \emph{Lateral Dynamics of a Moving Web},
+PhD-Thesis, Oklahoma State University, 1968.
+\bibitem{pagilla2007} P.~R.~Pagilla, N.~B.~Siraskar, R.~V.~Dwivedula,
+\emph{Decentralized control of web processing lines}, IEEE Trans.\ Control Syst.\
+Technol., 15 (2007).
+\bibitem{wolfermann1995} W.~Wolfermann, \emph{Tension Control of Webs --- A Review
+of System Models and Control}, 1995.
+\bibitem{roisum1998} D.~R.~Roisum, \emph{The Mechanics of Web Handling}, TAPPI
+Press, 1998.
+\bibitem{koc2002} H.~Koç, D.~Knittel, M.~de~Mathelin, G.~Abba, \emph{Modeling and
+robust control of winding systems for elastic webs}, IEEE Trans.\ Control Syst.\
+Technol., 10 (2002).
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,475 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Sprache & Schrift ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[main=ngerman,provide=*]{babel}
+\usepackage[protrusion=true,expansion=false]{microtype}
+
+% ---------- Mathematik ----------
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\sisetup{per-mode=symbol, separate-uncertainty=true}
+
+% ---------- Layout ----------
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,decorations.pathmorphing}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+% ---------- Farben ----------
+\definecolor{primary}{HTML}{1F4E79}
+\definecolor{accent}{HTML}{C0392B}
+\definecolor{soft}{HTML}{EAF0F6}
+\definecolor{gray60}{HTML}{595959}
+
+\hypersetup{colorlinks=true, linkcolor=primary, urlcolor=primary, citecolor=primary,
+  pdftitle={Regelkonzepte im Vergleich -- Entkopplung x Regler},
+  pdfauthor={Technische Ausarbeitung}}
+
+% ---------- Kopf-/Fußzeile ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[L]{\small\color{gray60}Registerregelung -- Benchmarkstudie}
+\fancyhead[R]{\small\color{gray60}Entkopplung $\times$ Regler}
+\fancyfoot[C]{\small\color{gray60}\thepage}
+
+% ---------- Überschriften-Färbung ----------
+\usepackage{placeins}
+\usepackage{titlesec}
+\titleformat{\section}{\Large\bfseries\color{primary}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{primary!85!black}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+
+% ---------- 80/20-Box ----------
+\newtcolorbox{kernbox}[1][]{
+  enhanced, breakable, colback=soft, colframe=primary,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=primary, arc=1pt}, title={#1}}
+
+\newtcolorbox{merkbox}[1][Kernaussage]{
+  enhanced, breakable, colback=accent!6, colframe=accent,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=accent, arc=1pt}, title={#1}}
+
+\newcommand{\Tt}{T_{\mathrm{t}}}
+
+\hyphenation{Erst-in-be-trieb-nah-me Ge-schwin-dig-keits-sprung
+Li-ni-en-ge-schwin-dig-keit Bahn-lauf-re-ge-lung Kan-ten-sen-so-ren
+Re-gis-ter-kor-rek-tu-ren Ge-schwin-dig-keits-ach-sen Wi-ckel-ra-di-us
+Stoer-groes-sen-auf-schal-tung Mar-ken-kor-rek-tur}
+
+\begin{document}
+
+% ============================ TITEL ============================
+\begin{center}
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[10pt]
+{\Huge\bfseries\color{primary} Regelkonzepte im Vergleich}\\[6pt]
+{\Large\color{gray60} Entkopplung $\times$ Regler --- acht Varianten, vier Störszenarien}\\[8pt]
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[6pt]
+{\small\color{gray60} Benchmarkstudie zur Schwesterausarbeitung
+\emph{Registerregelung in der Drucktechnik} --- identische Strecken-,
+Störungs- und Auslegungsparameter}\\[2pt]
+\end{center}
+\vspace{0.4em}
+
+\begin{kernbox}[Die Frage dieses Dokuments]
+Zwei Entwurfsachsen, ein fairer Wettkampf: \textbf{Entkopplung}
+$\{$ohne, Washout $W(s)$$\}$ $\times$ \textbf{Regler} $\{$PI, PID,
+PI$+$Smith, Kalman-DOB$\}$ --- \textbf{acht Varianten}, dazu \emph{Regler
+aus} als Referenz. Geprüft wird in \textbf{vier Szenarien}: Zugsprung (A),
+zylindersynchrone Störung (B), Zugdrift mit und ohne Messrauschen (C) und
+eine Geschwindigkeitsrampe auf doppelte Liniengeschwindigkeit (D), ergänzt um
+einen Robustheitstest gegen Totzeit-Modellfehler. Alle Varianten sehen je
+Szenario exakt dieselben Daten (feste Seeds) und verwenden die Auslegungen
+der Hauptausarbeitung.
+\end{kernbox}
+
+\tableofcontents
+
+% ============================ 1 ============================
+\section{Testaufbau: Strecke, Messung, Spielregeln}
+
+\subsection{Strecke und Messung}
+Je Feld die I-T$_t$-Registerstrecke der Hauptausarbeitung,
+\begin{equation}
+\dot e_i(t)=d_i(t)-u_i(t-\Tt),\qquad \Tt=\SI{0.25}{\second},
+\label{eq:plant_cmp}
+\end{equation}
+mit \textbf{Markenmessung je Rapport} ($T_\mathrm{R}=\SI{0.392}{\second}$)
+und Markenrauschen $\sigma=\SI{5}{\micro\meter}$ (in Szenario~C auch
+$\sigma=0$). PI, PID und Smith rechnen \emph{rapportgetaktet} (Stellwert
+hält zwischen Marken); der Kalman-DOB prädiziert im schnellen Task und
+korrigiert an der Marke.
+
+\subsection{Kopplung und Szenarien}
+Feld~2 erhält die Zwei-Treffer-Kopplung
+\begin{equation}
+d_2(t)=\bigl[\,W\{d_1\}+W\{u_1\}\,\bigr](t-\Tt),\qquad
+W(s)=\frac{\Tt s}{\Tt s+1}.
+\label{eq:coupling_cmp}
+\end{equation}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}clp{0.52\linewidth}@{}}
+\toprule
+& \textbf{Szenario} & \textbf{Störung / Zweck}\\
+\midrule
+A & Zugsprung & $d_1=\SI{0.8}{\milli\meter\per\second}$ ab
+$t{=}\SI{0.5}{\second}$ $+$ Drift; \emph{hier} wird die
+Entkopplungsfrage entschieden (beide Achsen aktiv).\\[2pt]
+B & zylindersynchron & $d_1=\hat A\sin(2\pi t/T_\mathrm{R})$,
+$\hat A=\SI{1.3}{\milli\meter\per\second}$ (Exzentrizität): die
+Feedback-Grenze --- und eine Falle.\\[2pt]
+C & Zugdrift & Random Walk; $\sigma\in\{0,\,\SI{5}{\micro\meter}\}$:
+Regelgüte \emph{und} Stellaktivität als Preis.\\[2pt]
+D & Rampe & $v:2\to\SI{4}{\meter\per\second}$ in \SIrange{2}{5}{\second},
+rampenprop.\ Störung $k_a\dot v$, Störsprung bei hoher Geschwindigkeit;
+$T_\mathrm{t}$ nachgeführt vs.\ fest.\\
+\bottomrule
+\end{tabular}
+\caption{Vier Szenarien --- jede Störklasse prüft einen anderen Mechanismus.}
+\label{tab:szenarien}
+\end{table}
+
+Die Reglermatrix bleibt die der Erstausgabe: PI ($K_p{=}1{,}96$,
+$T_i{=}2{,}49$), PID ($+T_d{=}0{,}08\,\mathrm s$, $D$ über
+Markendifferenz), PI$+$Smith ($K_p{=}3{,}6$, $T_i{=}1{,}2$,
+$u$-FIFO, $I$ auf rohem $e$), Kalman-DOB ($K_p{=}6{,}2$, $T_i{=}0{,}85$,
+$K_1{=}0{,}85$, $K_2{=}0{,}6$, $\hat d$-Aufschaltung). In B--D ist die
+Entkopplung bewusst ausgeklammert: sie ist ein reiner Vorsteuerpfad, ihre
+Wirkung ist mit Szenario~A vollständig beantwortet.
+
+% ============================ 2 ============================
+\section{Szenario A: Zugsprung --- die Entkopplungsfrage}
+
+\subsection{Feld 1: was der Regler selbst leistet}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_e1.pdf}
+\caption{Störantwort von Feld~1. Der \emph{Spitzenwert} ist Physik:
+$d\cdot(\Tt+T_\mathrm{R})\approx\SI{510}{\micro\meter}$ Totzeit- plus
+Rapporttakt-Ausschlag. Die \emph{Rückkehr} trennt die Konzepte: Smith und
+DOB nach $\approx2$\,s im Band, PI/PID über $4$\,s.}
+\label{fig:cmp_e1}
+\end{figure}
+
+\subsection{Feld 2: der Zwei-Treffer-Test}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_e2.pdf}
+\caption{Folgefeld $e_2$ ohne (links) und mit Washout-Entkopplung (rechts).}
+\label{fig:cmp_e2}
+\end{figure}
+
+\begin{merkbox}[Das überraschendste Ergebnis]
+Ohne Entkopplung ist \textbf{jeder} Regler im Folgefeld schlechter als
+\emph{gar kein} Regler: „aus`` erreicht $\max|e_2|=\SI{189}{\micro\meter}$
+(nur der durchlaufende Treffer), PI \SI{277}{\micro\meter}, der \emph{beste}
+Achsregler (Smith) sogar \SI{331}{\micro\meter} --- je härter Achse~1
+korrigiert, desto härter der Zweittreffer. \textbf{Feedback ohne Entkopplung
+exportiert seine Störung an den Nachbarn.} Mit $W(s)$: $\approx\SI{140}{\micro\meter}$
+für alle Regler.
+\end{merkbox}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_bars.pdf}
+\caption{Spitzenfehler im Folgefeld, alle acht Varianten (blass: ohne,
+kräftig: mit Washout).}
+\label{fig:cmp_bars}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{Feld 1}} & \multicolumn{2}{c}{\textbf{Feld 2:}
+$\max|e_2|$}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+\textbf{Regler} & $\max|e_1|$ & $t_s$ & RMS$_{>4\mathrm s}$ &
+ohne & mit $W$\\
+\midrule
+aus & $\to\SI{5.5}{\milli\meter}$ & --- & --- & \SI{189}{\micro\meter} &
+\SI{189}{\micro\meter}\\
+PI & \SI{512}{\micro\meter} & \SI{4.3}{\second} & \SI{49}{\micro\meter} &
+\SI{277}{\micro\meter} & \SI{143}{\micro\meter}\\
+PID & \SI{473}{\micro\meter} & \SI{4.3}{\second} & \SI{42}{\micro\meter} &
+\SI{258}{\micro\meter} & \SI{140}{\micro\meter}\\
+PI$+$Smith & \SI{454}{\micro\meter} & \SI{2.4}{\second} &
+\SI{12}{\micro\meter} & \SI{331}{\micro\meter} & \SI{139}{\micro\meter}\\
+Kalman-DOB & \textbf{\SI{444}{\micro\meter}} & \textbf{\SI{1.9}{\second}} &
+\SI{13}{\micro\meter} & \SI{293}{\micro\meter} & \SI{167}{\micro\meter}\\
+\bottomrule
+\end{tabular}
+\caption{Szenario A (fester Seed; $t_s$: letztes Verlassen des
+$\pm\SI{50}{\micro\meter}$-Bands).}
+\label{tab:metrics}
+\end{table}
+
+\subsection{Blick auf die Stellgrößen: wer arbeitet wo?}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_u.pdf}
+\caption{Stellgrößen in Szenario A (Smith, repräsentativ). \textbf{Oben:}
+Achse~1 fährt die Rapport-Treppe auf $u_1\to d_1$ --- die Störung wird
+exakt gegengehalten. \textbf{Unten:} Der Entkoppler-Ausgang $W\{u_1\}$
+(grün) ist ein reiner \emph{Puls}: er reicht jede $u_1$-Stufe an Achse~2
+weiter, sein Gleichanteil stirbt im Washout --- genau die Physik der
+Kopplung. Der Achse-2-Regler (blau) hat mit Entkopplung kaum noch zu tun:
+Spitze \SI{0.44}{} statt \SI{1.09}{\milli\meter\per\second} ohne
+(rot gestrichelt), RMS-Stellarbeit um Faktor $2{,}4$ kleiner. Die graue
+Summe $u_2$ zeigt, was am Servo ankommt.}
+\label{fig:cmp_u}
+\end{figure}
+
+Zwei Lesarten dieser Kurven: Erstens ist der Entkoppler kein „zweiter
+Regler``, sondern ein \textbf{Durchreicher} --- er kopiert die
+Stellarbeit von Achse~1 dorthin, wo ihre Nebenwirkung anfällt, bevor ein
+Fehler entsteht. Zweitens erklärt das Bild die Merkbox aus
+Abschn.~2.2: ohne Entkopplung muss $v_2$ (rot) dieselbe Arbeit
+\emph{nachträglich} leisten --- eine Totzeit später, aus dem Fehler
+heraus, mit doppelter Stellamplitude.
+
+\FloatBarrier
+% ============================ 3 ============================
+\section{Szenario B: zylindersynchrone Störung --- Grenze und Falle}
+
+Eine Exzentrizität stört mit exakt $f_\mathrm{rev}$. Für \emph{jedes}
+Feedback gilt hier $|S(\mathrm j\omega_\mathrm{rev})|\approx1$ --- die
+Störung liegt weit über der Totzeit-Bandbreite.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_sync.pdf}
+\caption{Zylindersynchrone Störung: „Regler aus`` \SI{81}{\micro\meter},
+rapportgetakteter PI \SI{86}{\micro\meter} (\emph{schlechter} als aus!),
+schneller PI \SI{75}{\micro\meter} --- Feedback ist strukturell machtlos.
+Die winkelindizierte ILC lernt die Gegenstörung in sieben Umläufen auf
+\SI{6}{\micro\meter}. PID, Smith und DOB liegen deckungsgleich auf der
+PI-Kurve (alle rapportgetaktet blind).}
+\label{fig:cmp_sync}
+\end{figure}
+
+\begin{merkbox}[Die $d=1$-Falle: Marken-Aliasing]
+Bei $d=L/L_\mathrm{R}=1$ ist die Markenrate \emph{gleich} der
+Störfrequenz: Jede Marke tastet die Umlaufstörung in \textbf{derselben
+Phase} ab. Der Regler sieht statt der Schwingung einen konstanten
+Scheinwert ($\approx\SI{0.93}{\milli\meter\per\second}$ hier) --- die
+Schwingung ist im Messsignal \emph{unsichtbar} (Aliasing auf DC), der
+I-Anteil jagt einen Phantom-Offset, und ein naiv aufgesetztes ILC lernt
+statt der Störung die Drift und divergiert. Abhilfe: \textbf{mehrere Marken
+je Umlauf} oder \textbf{kontinuierliche Schätzung} (Kalman-Prädiktor im
+schnellen Task) als ILC-Fehlersignal --- so implementiert konvergiert die
+ILC monoton (Abb.~\ref{fig:cmp_sync}).
+\end{merkbox}
+
+% ============================ 4 ============================
+\section{Szenario C: Zugdrift --- mit und ohne Rauschen}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_noise.pdf}
+\caption{Langsame Zugdrift, $\sigma\in\{0,\,5\}\,\si{\micro\meter}$
+Markenrauschen. \textbf{Links} Regelgüte: Smith/DOB $\approx30\,\%$ besser
+als PI/PID; Rauschen kostet sie etwas mehr (höhere Bandbreite).
+\textbf{Rechts} der Preis: mittlere Stellrate. Der DOB zahlt für seine
+Geschwindigkeit mit $4$--$6\times$ höherer Stellaktivität ($\hat d$-Sprünge
+an jeder Marke); PID verliert seinen Papiervorteil, sobald $D$ auf
+verrauschte Markendifferenzen trifft.}
+\label{fig:cmp_noise}
+\end{figure}
+
+Lesart: Bei reiner Drift trennt sich das Feld weniger dramatisch als beim
+Sprung --- alle Regler folgen. Aber die \textbf{Stellaktivität} wird zum
+eigenständigen Kriterium: \SI{190}{\milli\meter\per\square\second}
+Stellrate (DOB, verrauscht) bedeutet hörbar arbeitende Servos und
+Getriebeverschleiß. Wer den DOB fährt, glättet mit $K_2$ (Drift-Lernrate)
+zuerst, nicht mit $K_1$.
+
+% ============================ 5 ============================
+\section{Szenario D: Rampe auf doppelte Liniengeschwindigkeit}
+
+Die Rampe $v:2\to\SI{4}{\meter\per\second}$ prüft drei Dinge auf einmal:
+die rampenproportionale Störung $k_a\dot v$, die \emph{veränderliche}
+Totzeit $\Tt=L/v$ (Modellfrage für Smith/DOB!) und das Verhalten bei einer
+Störung im Hochgeschwindigkeitsbetrieb.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cmp_ramp.pdf}
+\caption{Szenario D. Während der Rampe entsteht bei allen Reglern ein
+Fehlerberg $\approx\SI{330}{\micro\meter}$ (PI: 377) --- das ist
+$k_a\dot v$ mal Totzeitfenster, reine Physik. Die \textbf{Rampen-Vorsteuerung}
+$k_a\dot v$ drückt ihn auf \SI{144}{\micro\meter} (Rest: Eckentransienten).
+Der \emph{feste} Zeitpuffer (grau gestrichelt) überlebt die
+Totzeithalbierung erstaunlich gut --- warum, sagt der Text.}
+\label{fig:cmp_ramp}
+\end{figure}
+
+Drei Befunde:
+\begin{enumerate}[leftmargin=1.6em, itemsep=2pt, topsep=2pt]
+\item \textbf{Der Rampenfehler ist Vorsteuer-, nicht Reglersache.} Smith
+nachgeführt und fest liefern \emph{identische} \SI{330}{\micro\meter} im
+Berg; erst $k_a\dot v$-Feedforward hilft (\SI{144}{\micro\meter}). $k_a$
+kommt aus zwei Proberampen --- billiger Gewinn.
+\item \textbf{Fester Zeitpuffer: moderat schlechter, aber warum nicht
+katastrophal?} Bei $v=\SI{4}{\meter\per\second}$ ist $\Tt$ halbiert, der
+feste \SI{0.25}{\second}-Puffer hat $100\,\%$ Totzeitfehler
+($\delta=\SI{0.125}{\second}$). Mit $\omega_n=\sqrt{K_p/T_i}\approx1{,}7$
+bleibt $\omega_n\delta\approx0{,}22$ --- \emph{gerade noch} im
+Robustheitsbudget $\lesssim0{,}3$, und die Marken verankern den I-Anteil
+neu (Post-Störung: \SI{265}{} vs.\ \SI{254}{\micro\meter}, Endwert
+$+29$ vs.\ $+17\,\si{\micro\meter}$). Wer aggressiver auslegt
+($\omega_n\approx2/\Tt$), kippt --- \textbf{der Längen-FIFO ist die
+einzige Auslegung, die von der Geschwindigkeit nichts wissen muss.}
+\item \textbf{Hohe Geschwindigkeit hilft der Regelung.} Der Störsprung bei
+$t{=}7\,\mathrm s$ wird schneller ausgeregelt als in Szenario A: Marken
+kommen bei \SI{4}{\meter\per\second} doppelt so schnell, $\Tt$ ist halb so
+lang (DOB: Endwert $-9\,\si{\micro\meter}$ nach \SI{3}{\second}; PI
+hinkt mit $+105\,\si{\micro\meter}$ noch nach --- sein $t_s$ überlebt
+die Rampe nicht).
+\end{enumerate}
+
+% ============================ 6 ============================
+\section{Robustheit: Totzeit-Modellfehler $\pm20\,\%$}
+
+Smith und DOB leben vom Modell $\Tt$. Szenario A, Modell-Totzeit
+$0{,}8/1{,}0/1{,}2\times L$:
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{\textbf{PI$+$Smith}} & \multicolumn{3}{c}{\textbf{Kalman-DOB}}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Modellfehler & $-20\,\%$ & $0$ & $+20\,\%$ & $-20\,\%$ & $0$ & $+20\,\%$\\
+\midrule
+$\max|e_1|$ [\si{\micro\meter}] & 453 & 454 & 454 & 444 & 444 & 445\\
+$t_s$ [\si{\second}] & 2{,}39 & 2{,}36 & 2{,}43 & 1{,}78 & 1{,}87 & 2{,}20\\
+RMS$_{>4\mathrm s}$ [\si{\micro\meter}] & 12{,}1 & 12{,}4 & 13{,}7 &
+12{,}9 & 12{,}5 & 14{,}3\\
+\bottomrule
+\end{tabular}
+\caption{$\pm20\,\%$ Totzeit-Modellfehler sind praktisch wirkungslos ---
+die Marke verankert den Kreis periodisch neu, und
+$\omega_n\delta\approx0{,}09$ liegt tief im Budget.}
+\label{tab:robust}
+\end{table}
+
+Die Modellangst vor dem Smith ist bei Registerstrecken unbegründet ---
+solange der Puffer längenindiziert ist, liefert der Encoder $\Tt$ implizit
+exakt mit.
+
+\FloatBarrier
+% ============================ 7 ============================
+\section{Bewertung: welche Lösung ist die beste?}
+
+\begin{kernbox}[Rangliste nach vier Szenarien]
+\begin{enumerate}[leftmargin=1.6em, itemsep=2pt, topsep=2pt]
+\item \textbf{Washout $+$ Kalman-DOB} --- gewinnt A (Beruhigung
+\SI{1.9}{\second}) und D (Post-Störung), robust gegen $\pm20\,\%$
+Totzeitfehler, $\hat d$ gratis für die Störvorsteuerung stromab. Preis:
+Modellpflege und die höchste Stellaktivität (C!).
+\item \textbf{Washout $+$ PI$+$Smith} --- in allen Szenarien dicht dran,
+halbe Stellaktivität, geringster Tuningaufwand. \emph{Die} Empfehlung bei
+knapper Modellpflege.
+\item \textbf{Washout $+$ PI} --- solide, aber $t_s>4\,\mathrm s$
+überlebt weder Sprünge in Serie noch Rampen elegant.
+\item \textbf{PID}: verliert seinen letzten Papiervorteil, sobald
+Rauschen da ist (C). Am Rapporttakt: weglassen.
+\end{enumerate}
+\textbf{Unverändert quer über alles:} Die Washout-Entkopplung ist gesetzt
+(A). \textbf{Neu aus B--D:} Gegen zylindersynchrone Störungen ist ILC
+\emph{Pflicht}, kein Regler-Upgrade hilft --- aber nur mit
+aliasing-freiem Fehlersignal ($d{=}1$-Falle!). Für Rampenbetrieb sind
+Längen-FIFO und $k_a\dot v$-Vorsteuerung die beiden Hebel; die Reglerwahl
+ist dort zweitrangig.
+\end{kernbox}
+
+% ============================ 8 ============================
+\section{Einstellregeln}
+
+\begin{merkbox}[PI (rapportgetaktet)]
+Effektive Totzeit $T_{\mathrm{t,eff}}=\Tt+T_\mathrm{R}/2$ (ZOH!).
+$\omega_c\lesssim0{,}4/T_{\mathrm{t,eff}}$,
+$T_i=\tan(\varphi_\mathrm{R}+\omega_c T_{\mathrm{t,eff}})/\omega_c$,
+$\varphi_\mathrm{R}=45\ldots55^\circ$. Anti-Windup ab dem ersten Tag.
+\end{merkbox}
+
+\begin{merkbox}[PID]
+Nur mit gefiltertem $D$ ($T_d\le\Tt/3$, $T_f=T_d/3\ldots T_d/5$, $D$ auf
+der Messung). Am Rapporttakt und bei Markenrauschen: weglassen ---
+Szenario~C zeigt, dass der Gewinn im Rauschen verschwindet, die
+Stellrate aber steigt.
+\end{merkbox}
+
+\begin{merkbox}[PI $+$ Smith-Prädiktor]
+(1)~Puffer als \textbf{Längen-FIFO} --- damit ist die Rampe (D) gratis
+gelöst und $\pm20\,\%$-Robustheit (Tab.~\ref{tab:robust}) inklusive.
+(2)~Begrenzte Stellgröße speichern. (3)~$I$ auf rohem $e$.
+(4)~PT$_2$-Kern: $\zeta=0{,}9\ldots1{,}1$,
+$\omega_n\approx(1{,}5\ldots2)/\Tt$ rapportgetaktet.
+(5)~Budgetregel $\omega_n\delta\lesssim0{,}3$ --- wer den Puffer doch in
+Zeit führt, muss sie bei jeder $v$-Änderung nachrechnen (Abschn.~5).
+\end{merkbox}
+
+\begin{merkbox}[Kalman-DOB]
+$K_1=0{,}7\ldots0{,}9$, $K_2\cdot T_\mathrm{R}\approx0{,}2\ldots0{,}3$;
+Regler auf $\hat e$ wie Smith ($\zeta\approx1$, $\omega_n\approx2/\Tt$);
+$\hat d$ voll aufschalten. \textbf{Zu nervöses $u$ (Szenario C): erst
+$K_2$ senken, dann $K_1$} --- nie die Reglergains, sonst verliert man A.
+$\hat d$ stromabwärts verteilen: das letzte Drittel $e_2$ kostenlos.
+\end{merkbox}
+
+\begin{merkbox}[ILC (zylindersynchron) --- neu]
+(1)~Fehlersignal \textbf{aliasing-frei}: mehrere Marken je Umlauf oder
+kontinuierliche Schätzung --- nie die eine Rapportmarke bei $d{=}1$.
+(2)~Winkelindiziert lernen ($N{=}360$), D-Typ mit Totzeit-Vorhalt
+$m=\Tt$ in Winkelschritten. (3)~$\gamma=0{,}3\ldots0{,}5$; nullphasiges
+Q-Filter ist \emph{Pflicht} (ohne: Hochfrequenz-Aufschaukeln).
+(4)~Simulationsergebnis hier: $81\to\SI{6}{\micro\meter}$ in sieben
+Umläufen. (5)~Nur bei eingeschwungener Drehzahl lernen (Freeze-Flag in
+der Rampe).
+\end{merkbox}
+
+\begin{merkbox}[Washout-Entkoppler $+$ Rampen-FF]
+Washout: $\mathrm{lp}\leftarrow a\,\mathrm{lp}+(1-a)u_1$;\;
+$u_2\mathrel{+}=u_1-\mathrm{lp}$; Pol $a=e^{-1/d}$; $\pm30\,\%$ in
+$\tau_\mathrm{w}$ unkritisch. Rampen-FF: $u_\mathrm{ff}=k_a\dot v$,
+$k_a$ aus zwei Proberampen --- reduziert den Rampenberg um Faktor
+$2$--$3$ (Abb.~\ref{fig:cmp_ramp}).
+\end{merkbox}
+
+% ============================ 9 ============================
+\section{Grenzen der Aussage}
+Vier Störklassen statt einer --- aber weiterhin Simulation: lineare
+Strecke, ideale Aktorik (keine Sättigung, kein Umkehrspiel), Kopplung nur
+in A bewertet (reiner Vorsteuerpfad, Ergebnis überträgt sich), $k_a$ als
+bekannt angenommen. Die $d{=}1$-Aliasing-Falle ist bewusst im
+Worst Case gezeigt; reale Maschinen mit $d\neq1$ aliasen auf eine
+langsame Schwebung --- ebenso unsichtbar fürs Feedback, nur langsamer.
+Zylindersynchrone Störungen \emph{mit} Drehzahländerung (B$\times$D
+kombiniert) verlangen die winkelindizierte ILC der Hauptausarbeitung; die
+dortige Zielarchitektur kombiniert alle Sieger dieses Vergleichs.
+
+\vspace{0.6em}
+\noindent{\small\color{gray60}Reproduzierbar: \texttt{gen\_cmp\_figs.py}
+(feste Seeds); Parameter identisch zur Hauptausarbeitung
+\emph{Registerregelung in der Drucktechnik}.}
+
+\end{document}

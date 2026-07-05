@@ -1,0 +1,3196 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Sprache & Schrift ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[main=ngerman,provide=*]{babel}
+\usepackage[protrusion=true,expansion=false]{microtype}
+
+% ---------- Mathematik ----------
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\sisetup{per-mode=symbol, separate-uncertainty=true}
+
+% ---------- Layout ----------
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,decorations.pathmorphing}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+% ---------- Farben ----------
+\definecolor{primary}{HTML}{1F4E79}
+\definecolor{accent}{HTML}{C0392B}
+\definecolor{soft}{HTML}{EAF0F6}
+\definecolor{gray60}{HTML}{595959}
+
+\hypersetup{colorlinks=true, linkcolor=primary, urlcolor=primary, citecolor=primary,
+  pdftitle={Registerregelung -- Modellierung und Regelung},
+  pdfauthor={Technische Ausarbeitung}}
+
+% ---------- Kopf-/Fußzeile ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[L]{\small\color{gray60}Registerregelung in der Drucktechnik}
+\fancyhead[R]{\small\color{gray60}Modellierung $\rightarrow$ Regelung}
+\fancyfoot[C]{\small\color{gray60}\thepage}
+
+% ---------- Überschriften-Färbung ----------
+\usepackage{titlesec}
+\titleformat{\section}{\Large\bfseries\color{primary}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{primary!85!black}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+
+% ---------- 80/20-Box ----------
+\newtcolorbox{kernbox}[1][]{
+  enhanced, breakable, colback=soft, colframe=primary,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=primary, arc=1pt}, title={#1}}
+
+\newtcolorbox{merkbox}[1][Kernaussage]{
+  enhanced, breakable, colback=accent!6, colframe=accent,
+  boxrule=0.8pt, arc=2pt, left=8pt, right=8pt, top=6pt, bottom=6pt,
+  fonttitle=\bfseries\color{white}, coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm, xshift=4mm},
+  boxed title style={colback=accent, arc=1pt}, title={#1}}
+
+\newcommand{\Tt}{T_{\mathrm{t}}}
+
+\hyphenation{Erst-in-be-trieb-nah-me Ge-schwin-dig-keits-sprung
+Li-ni-en-ge-schwin-dig-keit Bahn-lauf-re-ge-lung Kan-ten-sen-so-ren
+Re-gis-ter-kor-rek-tu-ren Ge-schwin-dig-keits-ach-sen Wi-ckel-ra-di-us
+Stoer-groes-sen-auf-schal-tung Mar-ken-kor-rek-tur}
+\begin{document}
+
+% ============================ TITEL ============================
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[0.6cm]
+{\Huge\bfseries\color{primary}Registerregelung}\\[0.35cm]
+{\LARGE in der Drucktechnik}\\[0.5cm]
+{\large\color{gray60}Von der notwendigen Modellierung bis zur fertigen Regelung}\\[0.3cm]
+{\color{primary}\rule{\linewidth}{1.4pt}}\\[1.4cm]
+
+\begin{tcolorbox}[width=0.86\linewidth, colback=soft, colframe=primary,
+  arc=3pt, boxrule=0.8pt]
+\centering\bfseries\color{primary} Leitprinzip dieser Ausarbeitung\\[2pt]
+\normalfont\color{black}
+\textbf{Vier Teile.} Teil~A klärt Begriffe, Maschine, Aktorik und
+Fehlerquellen; Teil~B entwickelt daraus das Modell (\textbf{Integrator mit
+Totzeit}, Kaskade, Zustandsraum, Entkopplung); Teil~C den Reglerbaukasten ---
+jeweils Prinzip vor exakter Theorie: PI, Smith, ILC, 2-DOF, Kalman; Teil~D
+übersetzt alles in die Implementierung: zeitdiskret, längensynchron,
+Funktionsbausteine, Gesamtarchitektur und Inbetriebnahme.
+\end{tcolorbox}
+
+\vfill
+{\color{gray60}\large Technische Ausarbeitung \quad$\cdot$\quad \today}
+\end{titlepage}
+
+\tableofcontents
+\thispagestyle{fancy}
+\vspace{1cm}
+
+% ============================ 1 ============================
+% ============================ TEIL A ============================
+\section*{\color{primary}\rule{\linewidth}{1pt}\\[4pt]Teil A --- Grundlagen und Begriffe}
+\addcontentsline{toc}{section}{Teil A --- Grundlagen und Begriffe}
+\vspace{-0.3em}
+\noindent\small\color{gray60}Problem, Begriffe, Maschine, Aktorik und die physikalischen Fehlerquellen --- alles, was vor der ersten Gleichung geklärt sein muss.\normalsize\color{black}
+
+\section{Worum geht es? Das Problem in einem Satz}
+
+Beim Mehrfarbendruck (oder mehrlagigen Druck in der gedruckten Elektronik) muss
+jedes Druckwerk seine Farbe \emph{exakt} an dieselbe Stelle der Bahn setzen wie
+das vorhergehende. Die verbleibende Lageabweichung zwischen den Druckbildern
+heißt \textbf{Registerfehler} (engl.\ \emph{register error}). Bereits Abweichungen
+im Bereich \SIrange{50}{100}{\micro\meter} sind sichtbar; in der gedruckten
+Elektronik werden $\pm\SI{75}{\micro\meter}$ und besser gefordert.
+
+\begin{merkbox}[Die eine Ursache]
+Der Registerfehler entsteht praktisch ausschließlich daraus, dass sich die
+\textbf{elastische Bahn zwischen zwei Druckwerken unterschiedlich stark dehnt}.
+Wer die Dehnung im Zwischenfeld konstant hält, hält das Register.
+\end{merkbox}
+
+Damit ist die Aufgabe der Regelung klar umrissen: Sie misst den Registerfehler
+und stellt eine \emph{kleine relative Geschwindigkeit} (zwischen den Werken oder
+über eine bewegliche Walze) so nach, dass der Fehler zu Null wird. Um den Regler
+sinnvoll auszulegen, brauchen wir vorher ein \emph{minimales}, aber korrektes
+Modell der Strecke.
+
+% ============================ 1b GRUNDLAGE ============================
+\section{Ausgangsbasis: Transportzeit und Rapportabstand}\label{sec:basis}
+
+Bevor wir die Strecke modellieren, müssen zwei Größen sauber getrennt werden, die
+in der Praxis oft verwechselt werden, weil beide aus derselben Bahngeschwindigkeit
+$v$ entstehen, aber \emph{völlig unterschiedliche} Rollen im Regelkreis spielen:
+die \textbf{Transportzeit} (Latenz der Messung) und der \textbf{Rapportabstand}
+(Takt der Messung). Sie sind das Fundament für die gesamte spätere Auslegung ---
+Totzeit, Abtastung und Gain-Scheduling folgen direkt aus ihnen
+(Abb.~\ref{fig:basis}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-0.4,0) -- (11.4,0);
+  % Druckwerke (Nips): Druckzylinder (oben) + Gegendruckzylinder (unten), Markenstrich
+  \foreach \x/\lbl in {1.5/$i$, 4.5/{$i\!+\!1$}} {
+    \fill[primary!18, draw=primary] (\x,0.45) circle (0.45) node[black]{\lbl};
+    \fill[gray60!15, draw=gray60] (\x,-0.45) circle (0.45);
+    \draw[accent, line width=1.6pt] (\x,0.15) -- (\x,0.02);
+    \node[primary, font=\footnotesize] at (\x,1.2){Druckwerk};
+  }
+  % Geschwindigkeit
+  \draw[->, gray60, line width=1pt] (6.0,0.45) -- (7.0,0.45) node[right,black]{$v$};
+  % Sensor
+  \fill[accent!15, draw=accent, line width=1pt] (8.4,0.55) rectangle (9.6,1.25);
+  \node[accent, font=\footnotesize] at (9.0,0.9){Sensor};
+  \draw[accent, line width=0.8pt, dashed] (9.0,0.55) -- (9.0,0.06);
+  % Druckmarken (rote Quadrate) auf der Bahn im Rapportabstand
+  \foreach \x in {2.5,4.5,6.5,8.5,10.5} {\filldraw[accent] (\x-0.09,-0.07) rectangle (\x+0.09,0.07);}
+  % --- Transportlatenz: Nip(i+1) -> Sensor ---
+  \draw[gray60, line width=0.4pt, dashed] (4.5,-0.9) -- (4.5,-1.25);
+  \draw[gray60, line width=0.4pt, dashed] (9.0,0) -- (9.0,-1.25);
+  \draw[<->, primary, line width=1pt] (4.5,-1.2) -- (9.0,-1.2)
+       node[midway, above=1pt, black, font=\footnotesize]{Nip-Sensor-Abstand $L$};
+  % --- Rapportlatenz: zwischen den beiden rechten Marken ---
+  \draw[gray60, line width=0.4pt, dashed] (8.5,0) -- (8.5,-2.05);
+  \draw[gray60, line width=0.4pt, dashed] (10.5,0) -- (10.5,-2.05);
+  \draw[<->, accent, line width=1pt] (8.5,-2.0) -- (10.5,-2.0)
+       node[midway, above=1pt, black, font=\footnotesize]{$L_\mathrm{R}$};
+  % --- Legende unten links ---
+  \draw[primary, line width=1pt] (-0.3,-1.55) -- (0.5,-1.55);
+  \node[black, right, font=\footnotesize] at (0.6,-1.55){\textbf{Transportlatenz} $\Tt = L/v$};
+  \draw[accent, line width=1pt] (-0.3,-2.05) -- (0.5,-2.05);
+  \node[black, right, font=\footnotesize] at (0.6,-2.05){\textbf{Rapportlatenz} $T_\mathrm{R} = L_\mathrm{R}/v$};
+\end{tikzpicture}
+\caption{Zwei verschiedene Wegstrecken auf derselben Bahn. \textbf{Blau:} der
+\emph{Nip-Sensor-Abstand} $L$ bestimmt die Transportlatenz $\Tt=L/v$ --- wie lange
+eine frisch gedruckte Marke unterwegs ist, bis sie gemessen werden kann.
+\textbf{Rot:} der \emph{Markenabstand} (Rapportlänge) $L_\mathrm{R}$ bestimmt die
+Rapportlatenz $T_\mathrm{R}=L_\mathrm{R}/v$ --- wie oft eine neue Messung
+eintrifft.}
+\label{fig:basis}
+\end{figure}
+
+\subsection{Transportzeit -- die Totzeit der Strecke}
+Eine bei Druckwerk $i\!+\!1$ aufgebrachte Marke muss erst den \emph{Nip-Sensor-Abstand}
+$L$ durchlaufen, bevor der Markensensor sie bewerten kann. Diese reine
+Laufzeitverzögerung
+\begin{equation}
+\Tt = \frac{L}{v}
+\label{eq:basis_Tt}
+\end{equation}
+ist die \textbf{Totzeit} der Regelstrecke: zwischen einer Stellaktion und ihrer
+sichtbaren Wirkung am Sensor vergeht mindestens $\Tt$. Sie ist eine reine
+\emph{Montagegröße} --- sie hängt davon ab, wo der Sensor relativ zum Druckspalt
+sitzt. In der Mehrwerk-Kaskade ist $L$ zugleich der \textbf{Nip-zu-Nip-Abstand};
+deshalb pflanzen sich Störungen mit genau dieser Latenz stromabwärts fort
+(vgl.\ Abschn.~\ref{sec:sim}).
+
+\subsection{Rapportabstand -- der Takt der Messung}
+Der Markensensor liefert nicht kontinuierlich, sondern bei jedem Eintreffen einer
+Registermarke einen neuen Wert. Bei einem Druckbild je Zylinderumdrehung ist der
+Markenabstand gleich der \textbf{Rapportlänge} $L_\mathrm{R}=\pi D$
+($D$ = Zylinderdurchmesser), und es trifft im Takt
+\begin{equation}
+T_\mathrm{R} = \frac{L_\mathrm{R}}{v} = \frac{\pi D}{v}
+\label{eq:basis_TR}
+\end{equation}
+eine neue Messung ein. $T_\mathrm{R}$ ist damit die natürliche \textbf{Abtastzeit}
+des (zeitdiskreten) Reglers.
+
+\begin{merkbox}[Transportzeit $\neq$ Rapportzeit]
+$\Tt$ (Latenz, „\emph{wie verzögert}``) und $T_\mathrm{R}$ (Takt,
+„\emph{wie oft}``) sind unabhängig: $L$ bestimmt der Sensoreinbau, $L_\mathrm{R}$
+die Rapportlänge. Sie fallen nur dann zusammen, wenn der Sensor zufällig genau
+eine Rapportlänge hinter dem Nip sitzt ($L=L_\mathrm{R}$). Verwechslung der beiden
+ist die häufigste Quelle falscher Abtast- bzw.\ Totzeit-Annahmen.
+\end{merkbox}
+
+\subsection{Das drehzahlinvariante Verhältnis}
+Beide Latenzen schrumpfen proportional mit steigender Geschwindigkeit. Ihr
+Verhältnis ist daher rein \emph{geometrisch} und von $v$ unabhängig:
+\begin{kernbox}[Geometrische Kennzahl]
+\begin{equation}
+\frac{\Tt}{T_\mathrm{R}} = \frac{L}{L_\mathrm{R}} = \frac{L}{\pi D}
+\;=\; d \quad(\text{Totzeit in Abtastschritten}).
+\label{eq:basis_ratio}
+\end{equation}
+Da $d$ bei jeder Bahngeschwindigkeit gleich bleibt, ist die Zahl der
+Totzeit-Abtastschritte konstant. Arbeitet man im rapport-/winkel\-getakteten
+Bereich, muss beim Drehzahlwechsel nur die Reglerverstärkung nachgeführt werden
+(Gain-Scheduling, $K_p\propto v$) --- oder man kommandiert gleich den
+\emph{Draw} $r=\Delta v/v$ statt $\Delta v$, dann entfällt auch das
+(Abschn.~\ref{sec:laenge}); die Totzeitstruktur bleibt in beiden Fällen erhalten.
+\end{kernbox}
+\noindent Der im Folgenden häufig genutzte Spezialfall $d=1$
+(\,Totzeit $=$ ein Abtastschritt) entspricht genau der Geometrie
+$L=L_\mathrm{R}$: Der Sensor sitzt eine Rapportlänge hinter dem Nip, und jede neue
+Marke zeigt gerade die Wirkung der zuletzt berechneten Korrektur.
+
+% ============================ 2 ============================
+\section{Maschinenaufbau: Klemmstellen, Sensoren und Bauformen}\label{sec:aufbau}
+
+Bevor in Teil~B modelliert wird, lohnt der Blick auf die Maschine: Ob sich
+die Registerstrecke überhaupt als sauberes Zug-/Totzeitmodell beschreiben
+lässt, entscheidet sich am physischen Aufbau --- konkret daran, ob zwischen
+den Druckwerken ein
+\emph{freier Spann} existiert. Dieser Abschnitt ordnet die typischen
+Bauformen, Klemmstellen und Sensoren ein.
+
+\subsection{Die Klemmstelle als kinematische Randbedingung}
+Eine \textbf{Klemmstelle (Nip)} ist der Punkt, an dem die Bahn zwischen zwei
+Walzen bzw.\ einem Zylinder und einer Gegendruckwalze eingeklemmt wird. Bei
+Schlupffreiheit ist dort die Bahngeschwindigkeit gleich der
+Walzenumfangsgeschwindigkeit; der Nip ist damit eine \textbf{Zug- und
+Geschwindigkeitsgrenze}. Genau deshalb begrenzen Nips die Registerfelder: Das
+elastische Feld zwischen zwei Nips ist die Strecke, in der sich Dehnung --- und
+damit Registerfehler --- aufbaut (vgl.\ Abschn.~\ref{sec:physik}).
+
+\subsection{Zwei Grundbauformen}
+Die entscheidende Unterscheidung ist \emph{nicht} das Druckverfahren, sondern ob
+die Bahn zwischen den Farben einen freien Spann durchläuft (Abb.~\ref{fig:bauformen}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % ===== Oben: Inline =====
+  \node[primary, font=\footnotesize, anchor=west] at (-0.3,2.55)
+       {\textbf{Reihenbauweise (inline): freie Spannen}};
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-0.2,1.0) -- (10.4,1.0);
+  \draw[->, gray60] (9.4,1.35) -- (10.1,1.35) node[right,black,font=\footnotesize]{$v$};
+  % Nips (Zylinderpaare): Druckzylinder oben, Gegendruckzylinder unten, Markenstrich
+  \foreach \x/\lbl in {1.2/$i$, 4.0/{$i\!+\!1$}, 6.8/{$i\!+\!2$}} {
+    \fill[primary!18, draw=primary] (\x,1.42) circle (0.42);
+    \fill[gray60!15, draw=gray60] (\x,0.58) circle (0.42);
+    \draw[accent, line width=1.4pt] (\x,1.14) -- (\x,1.02);
+    \node[black, font=\footnotesize] at (\x,2.05){\lbl};
+  }
+  \node[primary, font=\scriptsize, anchor=east] at (0.55,1.42){Druckzyl.};
+  \node[gray60, font=\scriptsize, anchor=east] at (0.55,0.58){Gegendr.};
+  % Druckmarken
+  \foreach \x in {2.0,3.0,5.0,7.6} {\filldraw[accent] (\x-0.06,0.94) rectangle (\x+0.06,1.06);}
+  % Sensoren
+  \foreach \x in {2.4,5.2,8.0} {
+    \fill[accent!12, draw=accent] (\x-0.45,2.0) rectangle (\x+0.45,2.5);
+    \node[accent, font=\footnotesize] at (\x,2.25){Sensor};
+    \draw[accent, dashed, line width=0.4pt] (\x,2.0) -- (\x,1.06);
+  }
+  % freier Spann
+  \draw[<->, primary] (1.62,0.1) -- (3.58,0.1) node[midway,below,black,font=\footnotesize]{freier Spann $L$};
+  % ===== Unten: Zentralzylinder =====
+  \node[primary, font=\footnotesize, anchor=west] at (-0.3,-0.55)
+       {\textbf{Zentralzylinder (CI): kein freier Spann}};
+  % Trommel
+  \fill[gray60!12, draw=gray60] (2.2,-2.7) circle (1.15);
+  \node[black, font=\footnotesize, align=center] at (2.2,-2.7){Trommel\\(Gegendruck)};
+  % Bahnumschlingung
+  \draw[accent, line width=1.4pt] (2.2,-2.7) circle (1.4);
+  % Plattenzylinder
+  \foreach \a in {120,150,210,240} {
+    \fill[primary!18, draw=primary] ($(2.2,-2.7)+(\a:1.55)$) circle (0.3);
+  }
+  % Markenstrich an einem Plattenzylinder (Kontakt zur Bahn)
+  \draw[accent, line width=1.4pt] ($(2.2,-2.7)+(210:1.25)$) -- ($(2.2,-2.7)+(210:1.45)$);
+  \node[primary, font=\footnotesize, anchor=west] at (3.9,-1.7){Plattenzylinder (je Farbe)};
+  \draw[accent, dashed, line width=0.4pt] (3.85,-1.75) -- ($(2.2,-2.7)+(150:1.55)$);
+  % Sensor CI
+  \fill[accent!12, draw=accent] (3.95,-3.3) rectangle (4.85,-2.8);
+  \node[accent, font=\footnotesize] at (4.4,-3.05){Sensor};
+  \draw[accent, dashed, line width=0.4pt] (3.95,-3.05) -- ($(2.2,-2.7)+(-20:1.4)$);
+  % Hinweis
+  \node[black, font=\footnotesize, anchor=west, align=left] at (5.6,-2.7)
+       {Register über\\ \textbf{Zylinder-/Phasenlage},\\ keine Zug-Kopplung};
+\end{tikzpicture}
+\caption{\textbf{Oben:} inline --- nacheinander stehende Nips mit freien,
+zugbehafteten Spannen; ein Sensor je Werk. Das I-T$_t$-/Kaskadenmodell gilt.
+\textbf{Unten:} Zentralzylinder --- die Bahn umschlingt eine Trommel, zwischen
+den Farben gibt es keinen freien Spann; das Register stellt sich über die
+Phasenlage der Plattenzylinder ein.}
+\label{fig:bauformen}
+\end{figure}
+
+\textbf{Inline} (Tiefdruck, Reihen-/Stapel-Flexo, Bahnoffset): separate Werke,
+dazwischen freie Spannen (oft mit Trocknern). Zugschwankungen dehnen die Bahn
+zwischen den Werken --- der klassische Fall, für den die gesamte Ausarbeitung
+gilt.
+
+\textbf{Zentralzylinder (CI, Central Impression):} alle Farbwerke sind um eine
+große Gegendruck-Trommel angeordnet; die Bahn umschlingt diese Trommel und wird
+zwischen den Farben \emph{nicht} freigegeben. Damit entfällt die zugbedingte
+Dehnung zwischen den Farben fast vollständig. Der Registerfehler wird dominant
+durch die \emph{Winkel-/Phasenlage} der einzelnen Plattenzylinder relativ zur
+Trommel bestimmt --- eine reine Phasenregelaufgabe, keine Zug-DGL.
+
+\begin{merkbox}[Die architekturbestimmende Frage]
+Existiert ein \emph{freier Spann} zwischen den Werken? \textbf{Ja} (inline)
+$\Rightarrow$ zugkopplung, I-T$_t$, alles aus den Teilen A--C. \textbf{Nein} (CI)
+$\Rightarrow$ die zylindersynchrone Komponente ist nicht eine Störung neben
+anderen, sondern praktisch \emph{die} Regelgröße.
+\end{merkbox}
+
+\subsection{Druckmarkenerkennung und Messprinzip}
+Der Registerfehler wird über mitgedruckte \textbf{Registermarken} im (später
+beschnittenen) Randstreifen erfasst --- typischerweise ein Sensor unmittelbar
+nach jedem Werk. Das Messprinzip ist im Kern eine \textbf{Phasen-/Zeitmessung}
+gegen den Master-Encoder (Abb.~\ref{fig:marken}): Der Encoder gibt die
+Soll-Ankunft der Marke vor, der Sensor feuert beim Durchlauf, und die
+Zeitdifferenz mal $v$ ist der Lagefehler.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-0.2,0) -- (10.2,0);
+  \draw[->, gray60] (9.3,0.35) -- (10.0,0.35) node[right,black,font=\footnotesize]{$v$};
+  % MD-Marke (quer)
+  \draw[accent, line width=2pt] (2.0,-0.35) -- (2.0,0.35);
+  \node[accent, font=\footnotesize, align=center] at (2.0,0.9){MD-Marke\\(quer)};
+  % CD-Marke (diagonal)
+  \draw[primary, line width=2pt] (5.0,-0.35) -- (5.6,0.35);
+  \node[primary, font=\footnotesize, align=center] at (5.3,0.95){CD-Marke\\(diagonal)};
+  % Sensor
+  \fill[gray60!12, draw=gray60] (7.4,0.6) rectangle (8.5,1.2);
+  \node[black, font=\footnotesize] at (7.95,0.9){Sensor};
+  \draw[gray60, dashed, line width=0.4pt] (7.95,0.6) -- (7.95,0.05);
+  % Encoder / Master
+  \fill[primary!12, draw=primary] (7.3,-1.55) rectangle (8.6,-0.95);
+  \node[black, font=\footnotesize] at (7.95,-1.25){Master-Encoder};
+  % Vergleich
+  \node[black, font=\footnotesize, align=center] at (2.6,-1.25)
+       {Registerfehler $=$ (Ist $-$ Soll) $\times\, v$};
+  \draw[->, gray60, line width=0.5pt] (7.9,0.05) .. controls (6.6,-0.7) and (5.8,-1.1) .. (4.9,-1.15);
+  \draw[->, gray60, line width=0.5pt] (7.9,-0.95) .. controls (6.6,-1.45) and (5.8,-1.4) .. (4.9,-1.35);
+\end{tikzpicture}
+\caption{Markenerkennung als Phasenmessung. Die \emph{quer} stehende Marke
+liefert das Längsregister (MD) über den Durchlaufzeitpunkt; eine \emph{diagonale}
+Marke kodiert das Seitenregister (CD), da seitlicher Versatz den
+Detektionszeitpunkt verschiebt. Bezug ist stets der Zylinderwinkel
+(Master-Encoder) --- daher ist die Exzentrizitätsstörung zylindersynchron und
+phasenbekannt.}
+\label{fig:marken}
+\end{figure}
+
+Für die \textbf{Messrichtungen} gilt: Eine quer zur Laufrichtung stehende
+Strichmarke liefert über ihren Durchlaufzeitpunkt das \textbf{Längsregister
+(MD)}; eine schräge/diagonale Marke kodiert das \textbf{Seitenregister (CD)},
+weil seitlicher Versatz den Detektionszeitpunkt der Diagonalen verschiebt;
+Farbregistermarken (ein versetztes Markenpaket je Farbe) liefern den Versatz
+jeder Farbe relativ zur Referenz.
+
+\begin{kernbox}[Bezug zur Störmodellierung]
+Weil die Messung gegen den Zylinderwinkel referenziert, ist die
+Exzentrizitätsstörung \emph{zylindersynchron und phasenbekannt}. Genau das ist
+die Voraussetzung für die winkelindizierte ILC (Abschn.~\ref{sec:ilc}) und den
+harmonischen Störzustand im Kalman-Filter (Abschn.~\ref{sec:kalman}).
+\end{kernbox}
+
+\subsection{Sensortechnik und die großen Unterschiede}
+Die Sensortechnik reicht von einfach nach komplex: \textbf{Kontrast-/Fotozellen}
+(eindimensional, nur MD-Timing, schnell und robust), \textbf{Farbmarkensensoren},
+bis zu \textbf{Zeilen- und Matrixkameras} (zweidimensional, MD + CD + Diagonale,
+teils \emph{markenloses} Bildregister direkt aus dem Druckbild). Etablierte
+Anbieter sind etwa BST oder Erhardt+Leimer.
+
+Zusammengefasst bestimmen vier Achsen Aufbau und Regelung:
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Achse} & \textbf{Variante A} & \textbf{Variante B}\\
+\midrule
+Architektur   & inline (freier Spann) & Zentralzylinder (kein Spann)\\
+Antrieb       & wellenlos (Drehzahl) & Königswelle $+$ Registerwalze\\
+Richtung      & Längs (MD) & Seite (CD) / Diagonal\\
+Sensorik      & Fotozelle (1D, Timing) & Kamera (2D / markenlos)\\
+\bottomrule
+\end{tabular}
+\caption{Die vier Unterscheidungsachsen des Maschinenaufbaus.}
+\label{tab:achsen}
+\end{table}
+
+\noindent Das im Folgenden entwickelte Instrumentarium (Zug-Entkopplung, I-T$_t$,
+Smith, 2-DOF, ILC, Kalman) gilt durchgängig für die \textbf{inline}-Architektur
+mit freien Spannen.
+
+% ============================ 6 SIMULATION ============================
+\section{Wodurch wird gestellt? Die Aktorik}\label{sec:aktor}
+
+Die Registerkorrektur --- in Teil~B die Stellgröße $u$ der Strecke --- wird
+auf eine von zwei Arten realisiert:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+\item \textbf{Registerwalze / Kompensatorwalze (mechanisch).}
+Eine verfahrbare Walze verändert die \emph{Pfadlänge} $L$ des Zwischenfelds um
+$\Delta x$ und verschiebt damit die Phase des Druckbilds. Robust, anschaulich,
+aber durch bewegte Masse in der Dynamik begrenzt --- typisch in älteren bzw.\
+mechanisch gekuppelten („Königswellen``-) Maschinen.
+\item \textbf{Wellenloser Servoantrieb (elektronische Königswelle).}
+Jeder Druckzylinder hat einen eigenen, winkelgeregelten Servomotor. Der
+Registerfehler wird durch einen \emph{kleinen Drehzahlversatz} $\Delta\omega$
+eines Zylinders korrigiert (kurzzeitig schneller/langsamer $\Rightarrow$
+Phasenverschiebung). Heutiger Standard: hohe Bandbreite, keine bewegte
+Zusatzmasse, frei programmierbare Entkopplung~\cite{brandenburg2006eshaft,
+shaftless2013}.
+\end{enumerate}
+
+\begin{merkbox}[Gemeinsamer Nenner]
+Beide Aktoren tun physikalisch dasselbe: Sie erzeugen für kurze Zeit eine
+\emph{relative Geschwindigkeit}. Deren Zeitintegral ist die Registerkorrektur ---
+genau die Größe, die in Teil~B als Stellgröße $u$ der Strecke modelliert
+wird~\eqref{eq:ode}.
+\end{merkbox}
+
+% ============================ 6 MASCHINENAUFBAU ============================
+\section{Die Physik: woher der Registerfehler kommt}\label{sec:physik}
+
+Wir betrachten das \textbf{Zwischenfeld} (engl.\ \emph{span}) zwischen zwei
+benachbarten Druckwerken $i\!-\!1$ und $i$ mit der freien Länge $L$, durch das die
+Bahn mit der Geschwindigkeit $v$ läuft (Abb.~\ref{fig:physik}).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % Druckzylinder (oben) + Gegendruckzylinder (unten) + Markenstrich am Nip
+  \foreach \x/\lbl in {0/{$i\!-\!1$}, 8/{$i$}} {
+    \fill[primary!18, draw=primary] (\x,0) circle (0.55) node[black]{\lbl};
+    \fill[gray60!15, draw=gray60] (\x,-1.1) circle (0.55);
+    \draw[accent, line width=1.6pt] (\x,-0.28) -- (\x,-0.52);
+  }
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-1.2,-0.55) -- (0,-0.55);
+  \draw[gray60, line width=1.1pt] (0,-0.55) -- (8,-0.55);
+  \draw[gray60, line width=1.1pt] (8,-0.55) -- (9.2,-0.55);
+  % Druckmarken
+  \foreach \x in {1.0,3.0,5.0,7.0} {\filldraw[accent] (\x,-0.55) circle (1.6pt);}
+  % Spanlänge (unter den Gegendruckzylindern)
+  \draw[<->, primary] (0.55,-2.05) -- (7.45,-2.05) node[midway,below,black]{freie Länge $L$};
+  % Geschwindigkeit
+  \draw[->, gray60] (4,0.3) -- (5.0,0.3) node[right,black]{$v$};
+  % Beschriftung
+  \node[primary] at (0,1.0){Druckwerk $i\!-\!1$};
+  \node[primary] at (8,1.0){Druckwerk $i$};
+  % Sensor
+  \draw[accent, line width=1pt] (8.7,0.0) -- (8.7,-0.35);
+  \node[accent, right] at (8.75,0.15){Markensensor};
+\end{tikzpicture}
+\caption{Zwei Druckwerke und das elastische Zwischenfeld der Länge $L$. Oben die
+Druckzylinder, unten die \emph{Gegendruckzylinder} (grau); der rote Strich am Nip
+markiert die Druckstelle. Die rote Marke wird bei $i\!-\!1$ gedruckt, durchläuft
+das Feld und wird bei $i$ relativ zum dortigen Druckbild bewertet.}
+\label{fig:physik}
+\end{figure}
+
+\subsection{Baustein 1 -- Dehnung (Hooke)}
+Die Bahn ist ein elastischer Körper. Bei kleiner Dehnung gilt das Hooke'sche
+Gesetz: die \textbf{Dehnung} $\varepsilon$ ist proportional zur Bahnzugkraft $T$.
+\begin{equation}
+\varepsilon \;=\; \frac{\Delta \ell}{\ell_0} \;\approx\; \frac{\sigma}{E}
+\;=\; \frac{T}{E\,A},
+\label{eq:hooke}
+\end{equation}
+mit Elastizitätsmodul $E$ und Querschnittsfläche $A$. \emph{Mehr Zug $\Rightarrow$
+längere Bahn $\Rightarrow$ größerer Markenabstand.} Über die freie Feldlänge $L$
+summiert sich die Dehnung zur Längenänderung --- und \emph{genau diese ist der
+Registerfehler}:
+\begin{equation}
+e \;=\; L\,\varepsilon \;=\; \frac{L}{E\,A}\,T,
+\qquad\text{mithin}\qquad
+\Delta e \;=\; \frac{L}{E\,A}\,\Delta T .
+\label{eq:e_elong}
+\end{equation}
+Ein Zugunterschied $\Delta T$ zwischen zwei Feldern erzeugt damit unmittelbar
+einen Registerfehler.
+
+\subsection{Baustein 2 -- Transport und Totzeit}
+Eine Marke, die zum Zeitpunkt $t-\Tt$ bei Werk $i\!-\!1$ gedruckt wird, erreicht
+Werk~$i$ erst nach der \textbf{Transport- bzw.\ Totzeit}
+\begin{equation}
+\Tt \;=\; \frac{L}{v}.
+\label{eq:totzeit}
+\end{equation}
+Jede Korrektur, die wir \emph{heute} stellen, wirkt also erst \emph{eine Totzeit
+später} an der Messstelle. Das ist die zentrale Schwierigkeit der
+Registerregelung.
+
+% ============================ 3 ============================
+% ============================ TEIL B ============================
+\section*{\color{primary}\rule{\linewidth}{1pt}\\[4pt]Teil B --- Modellierung}
+\addcontentsline{toc}{section}{Teil B --- Modellierung}
+\vspace{-0.3em}
+\noindent\small\color{gray60}Vom physikalischen Mechanismus zur Übertragungsfunktion: I-T$_t$-Strecke, Vier-Werk-Kaskade mit Kopplungsfaktor $\kappa$, Zustandsraum und Entkopplung.\normalsize\color{black}
+
+\section{Modellierung: in drei Schritten zur Übertragungsfunktion}
+
+\subsection{Schritt 1 -- Registerfehler ist ein Integral}
+Der Registerfehler $e$ ist eine \emph{Lage}-Abweichung. Eine Lage ergibt sich
+immer als Zeit\-integral einer Geschwindigkeit. Wirkt im Zwischenfeld eine
+Differenz $\Delta v$ zwischen ein- und auslaufender Bahngeschwindigkeit (gleich\-
+bedeutend mit einer Dehnungsdifferenz $\Delta\varepsilon\cdot v$), so sammelt sich
+der Fehler auf:
+\begin{equation}
+e(t) \;=\; \int_{0}^{t} \Delta v(\tau)\,\mathrm{d}\tau
+\qquad\Longleftrightarrow\qquad
+\dot e(t) \;=\; \Delta v(t).
+\label{eq:integrator}
+\end{equation}
+Das ist das Verhalten eines reinen \textbf{Integrators (I-Glied)}: ein konstanter
+Geschwindigkeitsunterschied erzeugt einen \emph{unbegrenzt wachsenden} Fehler ---
+deshalb \emph{muss} überhaupt geregelt werden.
+
+\subsection{Schritt 2 -- die Totzeit dazunehmen}
+Unsere Stellgröße $u$ ist ein \emph{relativer Geschwindigkeitsbefehl} (z.\,B.\ ein
+kleiner Drehzahlversatz des Druckzylinders oder das Verfahren einer Walze, vgl.\
+Abschn.~\ref{sec:aktor}). Sein Effekt wird erst nach Durchlaufen des Feldes an der
+Messstelle sichtbar. Mit~\eqref{eq:totzeit} folgt
+\begin{equation}
+\dot e(t) \;=\; u\!\left(t-\Tt\right).
+\label{eq:ode}
+\end{equation}
+
+\subsection{Schritt 3 -- Laplace: die I-T\textsubscript{t}-Strecke}
+Transformation von~\eqref{eq:ode} liefert die kompakte, für den Reglerentwurf
+maßgebliche \textbf{Streckenübertragungsfunktion}:
+\begin{kernbox}[Das 80/20-Modell der Registerstrecke]
+\begin{equation}
+\boxed{\;G(s) \;=\; \frac{E(s)}{U(s)} \;=\; \frac{K_{\mathrm s}}{s}\,e^{-\Tt s}\;}
+\qquad
+\begin{aligned}
+&\tfrac{1}{s}: \text{Integrator (Lage}=\textstyle\int v)\\[2pt]
+&e^{-\Tt s}: \text{Totzeit }\Tt=L/v
+\end{aligned}
+\label{eq:plant}
+\end{equation}
+Ein \textbf{Integrator mit Totzeit}. $K_{\mathrm s}$ ist die Stellverstärkung. Mehr
+braucht man für die Auslegung im Normalfall nicht zu wissen.
+\end{kernbox}
+
+Dieses Ergebnis deckt sich mit der klassischen Modellierung von Brandenburg, nach
+der das dynamische Bahnverhalten im Wesentlichen durch \emph{Verzögerungs-,
+Integral- und Totzeitglieder} bestimmt wird~\cite{brandenburg2003}.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small,
+   block/.style={draw=primary, fill=primary!8, minimum height=1cm, minimum width=2.0cm},
+   sum/.style={draw, circle, inner sep=0pt, minimum size=6mm}]
+  \node (in) at (-3.6,0) {$u$};
+  \node[block] (tt) at (-1.6,0) {$e^{-\Tt s}$};
+  \node[sum] (sum) at (1.0,0) {};
+  \draw (sum.north east)--(sum.south west) (sum.north west)--(sum.south east);
+  \node[block] (int) at (3.3,0) {$\dfrac{1}{s}$};
+  \node (out) at (6.3,0) {$e$ (Registerfehler)};
+  \node[gray60] (d) at (1.0,1.6) {Störung $d$ (Zug, Oberlauf)};
+  \draw[->] (in)--(tt);
+  \draw[->] (tt)--(sum);
+  \draw[->] (d)--(sum);
+  \draw[->] (sum)--(int);
+  \draw[->] (int)--(out);
+  \node[below=2pt of tt, gray60]{Totzeit};
+  \node[below=2pt of int, gray60]{Integrator};
+\end{tikzpicture}
+\caption{Signalflussbild der Registerstrecke. Die Korrektur $u$ wirkt verzögert;
+Störungen $d$ (z.\,B.\ Zugschwankungen oder ein Registerfehler aus dem Oberlauf)
+greifen am gleichen Integrator an.}
+\label{fig:plant}
+\end{figure}
+
+\begin{merkbox}[Was die Störung $d$ bedeutet]
+In einer Maschine mit mehreren Werken wandert ein Fehler eines Oberlauf-Werks als
+Störung in das nächste Feld (Kaskaden-Kopplung). Für das Grundverständnis genügt:
+\emph{jede Zug- oder Geschwindigkeitsabweichung im Oberlauf ist eine Störung am
+Integrator} und wird von der Regelung ausgeregelt.
+\end{merkbox}
+
+% ============================ 4 ============================
+\section{Simulationsmodell für vier Druckwerke}\label{sec:sim}
+
+Zur Demonstration erweitern wir die SISO-Strecke~\eqref{eq:plant} auf eine
+Maschine mit \textbf{vier Druckwerken}. Vier Werke bedeuten drei geregelte
+Registerfehler $e_1,e_2,e_3$ (jeweils zwischen benachbarten Werken). Jedes
+Werk~$i\!\ge\!2$ trägt einen eigenen winkelgeregelten Servo; dessen relative
+Geschwindigkeit $u_i$ ist die Stellgröße.
+
+\subsection{Modellgleichungen mit Kaskadenkopplung}
+Jeder Fehler folgt der I-T$_t$-Dynamik aus Abschn.~4. Entscheidend ist die
+\textbf{Kaskadenkopplung}: Zylinder~$i$ ist der \emph{Unterlauf} von Feld
+$i\!-\!1$ \emph{und} zugleich der \emph{Oberlauf} von Feld~$i$. Eine Korrektur,
+die einen Fehler ausregelt, stört daher das nächste (stromabwärts gelegene)
+Feld --- verzögert um dessen Totzeit:
+\begin{align}
+\dot e_1(t) &= u_1(t-\Tt) + d_1(t),\\
+\dot e_2(t) &= u_2(t-\Tt) - \kappa\,u_1(t-\Tt) + d_2(t),\\
+\dot e_3(t) &= u_3(t-\Tt) - \kappa\,u_2(t-\Tt) + d_3(t),
+\label{eq:cascade}
+\end{align}
+mit Kopplungsfaktor $\kappa$ und Störgrößen $d_i$ (Zug, Exzentrizität). Die
+Struktur ist \emph{unteres Dreieck} --- Korrekturen wandern nur stromabwärts.
+Dies deckt sich mit der Praxis, dass Zugschwankungen einer Oberlauf-Regelung
+Registerfehler in den Folgewerken erzeugen~\cite{shaftless2013,kang2013}.
+
+\subsection{Herleitung des Kopplungsfaktors $\kappa$}
+Der Faktor $\kappa$ ist keine freie Annahme, sondern folgt aus der Bahnmechanik.
+Ausgangspunkt sind der Registerfehler als Feldelongation \eqref{eq:e_elong},
+$e_i=\frac{L}{EA}\,T_i$, und die aus der Massenerhaltung (Euler-Kontrollvolumen
+über ein Feld) linearisierte \textbf{Bahnzug-Dynamik}
+\begin{equation}
+L\,\dot T_i \;=\; \underbrace{EA\,(v_{i+1}-v_i)}_{\text{rel. Walzengeschw.}}
+\;+\;\underbrace{v\,(T_{i-1}-T_i)}_{\text{Zugtransport}} ,
+\label{eq:tension_dyn}
+\end{equation}
+(Indexkonvention hier: Feld $i$ liegt zwischen den Werken $i$ und $i\!+\!1$.
+Die Schwesterausarbeitung \emph{Web Handling} indiziert Zonen nach ihrer
+\emph{Auslauf}walze --- dort lautet derselbe Zusammenhang
+$L\dot T_i=EA(v_i-v_{i-1})+\ldots$; physikalisch identisch.)
+
+mit den Walzengeschwindigkeiten $v_k=v+u_k$. Einsetzen von $T_i=\frac{EA}{L}e_i$
+liefert die \emph{physikalische} Registerdynamik eines Feldes:
+\begin{equation}
+\dot e_i \;=\; \bigl(u_i-u_{i-1}\bigr)\;+\;\frac{1}{\Tt}\,\bigl(e_{i-1}-e_i\bigr),
+\qquad \Tt=\frac{L}{v}.
+\label{eq:cascade_full}
+\end{equation}
+\textbf{Rolle von $EA$ und $T$:} Im Koppelterm kürzt sich $EA$ heraus --- $EA$ und
+$T$ bestimmen über \eqref{eq:e_elong} die \emph{Größe} des Registerfehlers und die
+Stellverstärkung $K_\mathrm{s}$, die \emph{Kopplungszeitkonstante} dagegen ist rein
+transportbestimmt ($\Tt=L/v$).
+
+Der Oberlauf-Eingriff $u_{i-1}$ tritt in \eqref{eq:cascade_full} mit vollem Gewicht
+$-1$ auf, wird aber durch den Zugtransport $+e_{i-1}/\Tt$ teilweise kompensiert
+(der Oberlauf-Servo regelt ja zugleich sein eigenes Feld $e_{i-1}$). Dieser
+Transportpfad ist ein \textbf{Verzögerungsglied erster Ordnung}:
+$e_i(s)/e_{i-1}(s)=1/(\Tt s+1)$. Eine Korrektur überträgt sich also nicht
+augenblicklich voll, sondern \emph{gefiltert} stromabwärts. Bewertet über die
+natürliche Zeitskala einer Totzeit ($d=1$, vgl.\ Abschn.~\ref{sec:basis}) ist der
+\emph{übertragene Anteil}:
+\begin{kernbox}[Kopplungsfaktor]
+\begin{equation}
+\kappa \;=\; 1-e^{-\Tt/\tau_\mathrm{w}}
+\;\xrightarrow{\;\tau_\mathrm{w}=L/v=\Tt\;}\;
+1-e^{-1}\;\approx\;0{,}63 ,
+\label{eq:kappa}
+\end{equation}
+mit der Feld-Relaxationszeit $\tau_\mathrm{w}=L/v$ aus \eqref{eq:tension_dyn}.
+Daher der in der Simulation genutzte repräsentative Wert $\kappa\approx0{,}6$.
+\end{kernbox}
+\noindent\textbf{Grenzfälle:} steife Bahn bzw.\ straffe Zugregelung
+($\tau_\mathrm{w}\!\to\!0$) $\Rightarrow$ $\kappa\!\to\!1$ (nahezu starre,
+kinematische Kopplung); nachgiebige Bahn (großes $\tau_\mathrm{w}$) puffert die
+Störung elastisch $\Rightarrow$ kleineres $\kappa$. Weil $\kappa$ über das
+Regelband nahezu konstant ist, fasst die Modellgleichung~\eqref{eq:cascade}
+diesen Koppelpfad zu einem konstanten Vorfaktor $-\kappa\,u_{i-1}$ zusammen ---
+eine Näherung, die nur in der Umgebung der Totzeit-Frequenz trägt. Die exakte,
+frequenzabhängige Form (ein Washout) und ihre Konsequenz für die Entkopplung
+behandelt Abschn.~\ref{sec:dynent}.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small]
+  % Bahn
+  \draw[gray60, line width=1.1pt] (-1,0) -- (10.2,0);
+  \node[gray60] at (10.6,0){$v$};
+  % Nips: Druckzylinder (oben) + Gegendruckzylinder (unten), Markenstrich am Nip
+  \foreach \i/\x in {1/0, 2/3, 3/6, 4/9} {
+    \fill[primary!16, draw=primary] (\x,0.5) circle (0.5) node[black]{\i};
+    \fill[gray60!15, draw=gray60] (\x,-0.5) circle (0.5);
+    \draw[accent, line width=1.6pt] (\x,0.16) -- (\x,0.02);
+  }
+  % Stellgroessen auf den Folgezylindern
+  \foreach \x/\u in {3/$u_1$,6/$u_2$,9/$u_3$} {
+    \draw[->, primary] (\x,1.6) -- (\x,1.04) node[above=12pt,black]{\u};
+  }
+  % Kopplung -kappa (nur stromabwaerts)
+  \draw[->, gray60, dashed] (3,1.05) to[bend left=20] node[above,black,font=\scriptsize]{$-\kappa$} (6,1.05);
+  \draw[->, gray60, dashed] (6,1.05) to[bend left=20] node[above,black,font=\scriptsize]{$-\kappa$} (9,1.05);
+  % Registerfehler-Spannen (unter den Gegendruckzylindern)
+  \foreach \a/\b/\lbl in {0/3/$e_1$, 3/6/$e_2$, 6/9/$e_3$} {
+    \draw[<->, accent] (\a,-1.35) -- (\b,-1.35) node[midway,below,black]{\lbl};
+  }
+  % Legende
+  \node[primary,font=\scriptsize,anchor=west] at (-1.0,2.25){Druckzylinder};
+  \node[gray60,font=\scriptsize,anchor=west] at (1.5,2.25){Gegendruckzylinder};
+  \node[accent,font=\scriptsize,anchor=west] at (4.7,2.25){\,$|$\, Markenstrich};
+\end{tikzpicture}
+\caption{Vier-Werk-Kaskade: drei Registerfehler, drei Servo-Stellgrößen,
+Kopplung nur stromabwärts ($-\kappa$, gestrichelt).}
+\label{fig:cascade-topo}
+\end{figure}
+
+\subsection{Identifikation von $\kappa$ in der Praxis}
+$\kappa$ ist nicht nur herleitbar, sondern \emph{messbar}. Vier Wege, vom
+einfachsten zum genauesten:
+
+\begin{sloppypar}
+\textbf{(A) Sprungversuch (empfohlen zur Erstinbetriebnahme).} Bei konstanter
+Bahngeschwindigkeit alle Registerkorrekturen festhalten, dann einen kleinen,
+\emph{bekannten} Geschwindigkeitssprung $\Delta u$ allein auf den Servo der
+Oberlaufachse geben ($u_{i-1}=\Delta u$, alle übrigen $u=0$). Aus
+\eqref{eq:cascade} folgt unmittelbar $\dot e_{i-1}=\Delta u$ (eigenes Feld) und
+$\dot e_i=-\kappa\,\Delta u$ (Folgefeld). Beide Registerfehler laufen als Rampen;
+aus dem Verhältnis der gemessenen \emph{Steigungen}
+\end{sloppypar}
+\begin{equation}
+\kappa \;=\; -\,\frac{\dot e_i}{\dot e_{i-1}}
+\;=\; \frac{\text{Rampensteigung Folgefeld}}{\text{Rampensteigung eigenes Feld}} .
+\label{eq:kappa_ident}
+\end{equation}
+Robust, weil $\Delta u$ und die Stellkalibrierung sich im Verhältnis herauskürzen
+(Abb.~\ref{fig:kappa-id}).
+
+\textbf{(B) Frequenzgang / PRBS.} Ein breitbandiges Testsignal auf $u_{i-1}$
+geben und die Übertragungen $G_{\mathrm{self}}=E_{i-1}/U_{i-1}$ und
+$G_{\mathrm{cross}}=E_i/U_{i-1}$ schätzen; dann
+$\kappa(\mathrm j\omega)=-\,G_{\mathrm{cross}}/G_{\mathrm{self}}$. Dass
+$\kappa(\mathrm j\omega)$ über das Regelband nahezu \emph{konstant und reell}
+ist, bestätigt zugleich die statische Kopplung und rechtfertigt die Entkopplung
+mit konstantem $\mathbf B^{-1}$.
+
+\textbf{(C) Online-Nullung über den Entkoppler (im Betrieb).} Den Entkoppler mit
+einem Schätzwert $\hat\kappa$ betreiben ($\mathbf u=\mathbf B^{-1}(\hat\kappa)\,
+\mathbf v$). Periodisch eine kleine Testkorrektur auf die Oberlaufachse geben und
+die Reaktion des Folgeregisters beobachten. $\hat\kappa$ (z.\,B.\ per
+Sekanten-/Gradientenschritt) so nachführen, dass die Testkorrektur im Folgefeld
+\emph{keine} Transiente mehr erzeugt --- das $\hat\kappa$, das die Kopplung
+nullt, ist das wahre $\kappa$. Damit kalibriert sich die Maschine bei Material-
+oder Geschwindigkeitswechsel selbst.
+
+\textbf{(D) Aus physikalischen Größen (Plausibilität).} Die Feld-Relaxationszeit
+$\tau_\mathrm{w}$ aus einer Zug-Sprungantwort (Kraftmessdose) bestimmen oder
+$\tau_\mathrm{w}\approx L/v$ ansetzen, dann $\kappa=1-e^{-\Tt/\tau_\mathrm{w}}$
+aus \eqref{eq:kappa}. Dient als Startwert und Sanity-Check für (A)--(C).
+
+\begin{merkbox}[Empfehlung]
+Sprungversuch (A) zur Erstinbetriebnahme für einen belastbaren Wert,
+Online-Nullung (C) zur laufenden Nachführung. Die physikalische Schätzung (D)
+liefert den Startwert, der Frequenzgang (B) bestätigt, dass die Kopplung
+tatsächlich statisch ist.
+\end{merkbox}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, font=\footnotesize, line width=0.9pt]
+  \draw[->, gray60] (0,0) -- (5.2,0) node[right,black]{$t$};
+  \draw[->, gray60] (0,-1.3) -- (0,1.7) node[above,black]{Register};
+  \draw[gray60, dashed, line width=0.4pt] (0.9,-1.3) -- (0.9,1.5);
+  \node[gray60, font=\scriptsize, anchor=south west] at (0.6,1.5){Sprung $\Delta u$ auf $u_{i-1}$};
+  \draw[primary] (0.9,0) -- (4.7,1.35) node[right,black]{$e_{i-1}$: Steigung $\Delta u$};
+  \draw[accent] (0.9,0) -- (4.7,-0.8) node[right,black]{$e_i$: Steigung $-\kappa\,\Delta u$};
+\end{tikzpicture}
+\caption{Sprungversuch: ein Sprung auf den Oberlauf-Servo erzeugt zwei Rampen ---
+$\kappa$ ist das negative Verhältnis ihrer Steigungen~\eqref{eq:kappa_ident}.}
+\label{fig:kappa-id}
+\end{figure}
+
+\subsection{Betriebsparameter}
+Die Simulation (Python/NumPy, feste Schrittweite mit Totzeit-Ringpuffer) nutzt
+realistische Gravurwerte:
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Größe} & \textbf{Wert} & \textbf{Größe} & \textbf{Wert}\\
+\midrule
+Bahngeschwindigkeit $v$        & \SI{2}{\meter\per\second}      & Totzeit $\Tt=L/v$          & \SI{0.25}{\second}\\
+freie Länge $L$                & \SI{0.5}{\meter}               & Bandbreitengrenze $\omega_c$ & $\le\SI{2}{\radian\per\second}$ ($\approx\SI{0.32}{\hertz}$)\\
+Zylinderdurchmesser $D$        & \SI{0.25}{\meter}              & Umlauffrequenz $f_{\mathrm{rev}}$ & \SI{2.55}{\hertz}\\
+Kopplung $\kappa$              & $0{,}6$                        & Registertoleranz           & $\pm\SI{50}{\micro\meter}$\\
+\bottomrule
+\end{tabular}
+\caption{Simulationsparameter.}
+\end{table}
+
+\begin{merkbox}[Bemerkenswert]
+Die Umlauffrequenz $f_{\mathrm{rev}}=\SI{2.55}{\hertz}$ liegt rund \textbf{achtmal
+über} der totzeitbegrenzten Regelbandbreite ($\approx\SI{0.32}{\hertz}$). Eine
+zylindersynchrone Störung (Exzentrizität) kann der Feedback-Kreis daher
+\emph{prinzipiell nicht} ausregeln --- genau hier setzt später die ILC an.
+\end{merkbox}
+
+% ============================ 7 SMITH ============================
+\section{Zustandsraum- und MIMO-Modell der Kaskade}\label{sec:mimo}
+
+\subsection{Totzeitbehaftetes Zustandsmodell}
+Mit dem Zustand $\mathbf{x}=[e_1,e_2,e_3]^{\!\top}$, der Stellgröße
+$\mathbf{u}=[u_1,u_2,u_3]^{\!\top}$ und der Störung
+$\mathbf{d}=[d_1,d_2,d_3]^{\!\top}$ fasst sich die Kaskade
+\eqref{eq:cascade} als lineares System mit \emph{Eingangstotzeit} (eine
+retardierte Differentialgleichung, DDE):
+\begin{equation}
+\dot{\mathbf{x}}(t) \;=\; \mathbf{A}\,\mathbf{x}(t) \;+\; \mathbf{B}\,\mathbf{u}(t-\Tt) \;+\; \mathbf{d}(t),
+\qquad \mathbf{y}(t)=\mathbf{C}\,\mathbf{x}(t),
+\label{eq:ss}
+\end{equation}
+mit
+\begin{equation}
+\mathbf{A}=\mathbf{0}_{3\times3},\qquad
+\mathbf{B}=\begin{bmatrix} 1 & 0 & 0\\ -\kappa & 1 & 0\\ 0 & -\kappa & 1\end{bmatrix},\qquad
+\mathbf{C}=\mathbf{I}_3 .
+\end{equation}
+$\mathbf{A}=\mathbf{0}$ drückt aus, dass jeder Kanal ein reiner Integrator ist
+(die Registerfehler haben kein Eigen-Rückstellverhalten); die gesamte Dynamik
+steckt in Integration, Totzeit und der konstanten Kopplungsmatrix $\mathbf{B}$.
+
+\subsection{Übertragungsmatrix}
+Laplace-Transformation von \eqref{eq:ss} liefert die MIMO-Übertragungsmatrix
+\begin{equation}
+\mathbf{G}(s) \;=\; \mathbf{C}\,(s\mathbf{I}-\mathbf{A})^{-1}\mathbf{B}\,e^{-\Tt s}
+\;=\; \frac{1}{s}\,\mathbf{B}\,e^{-\Tt s},
+\label{eq:Gmimo}
+\end{equation}
+also drei skalare I-T$_t$-Strecken, verkoppelt durch das untere Dreieck von
+$\mathbf{B}$.
+
+\subsection{Statische Entkopplung und RGA}
+Da $\mathbf{B}$ konstant und unteres Dreieck mit Einsdiagonale ist, ist die
+\textbf{Relative-Gain-Array}~\cite{bristol1966} frequenzunabhängig die Einheitsmatrix:
+\begin{equation}
+\boldsymbol{\Lambda}(\mathbf{B})=\mathbf{B}\circ(\mathbf{B}^{-1})^{\!\top}=\mathbf{I}_3 .
+\end{equation}
+(Dreiecksmatrizen haben stets $\boldsymbol{\Lambda}=\mathbf{I}$: das Hadamard-Produkt
+aus unterem und oberem Dreieck verschwindet außerhalb der Diagonale.) Damit ist
+die diagonale Paarung $u_i\!\to\!e_i$ exakt richtig, und in \emph{erster Näherung}
+genügt ein statisches Entkopplungsnetzwerk:
+\begin{equation}
+\mathbf{u}(t)=\mathbf{B}^{-1}\mathbf{v}(t),\qquad
+\mathbf{B}^{-1}=\begin{bmatrix} 1 & 0 & 0\\ \kappa & 1 & 0\\ \kappa^2 & \kappa & 1\end{bmatrix}
+\;\Longrightarrow\;
+\dot{\mathbf{x}}(t)=\mathbf{v}(t-\Tt)+\mathbf{d}(t).
+\label{eq:decouple}
+\end{equation}
+Nach \eqref{eq:decouple} zerfällt die Anlage in \textbf{drei identische,
+unabhängige SISO-Schleifen} $\dot e_i = v_i(t-\Tt)+d_i$. Teil~C legt daher
+ohne Beschränkung der Allgemeinheit \emph{eine} skalare
+I-T$_t$-Strecke $G(s)=\frac{K_\mathrm{s}}{s}e^{-\Tt s}$ aus. Der Zusatz
+„erste Näherung`` ist allerdings wesentlich --- der nächste Abschnitt zeigt,
+dass die Kopplung in Wahrheit frequenzabhängig ist und das statische Netzwerk
+in zwei Betriebsfällen versagt.
+
+\subsection{Dynamische Entkopplung: die Kopplung ist ein Washout}\label{sec:dynent}
+Die eigene Herleitung von $\kappa$ \eqref{eq:kappa} enthält bereits die ganze
+Wahrheit: Der konstante Wert $\kappa=1-e^{-\Tt/\tau_\mathrm{w}}$ ist das
+\emph{Zeitmittel} der wahren Kopplung über eine Totzeit. Exakt lautet die
+Sprungantwort des Koppelpfads (Oberlauf-Servo $\to$ Folgefeld-Rate):
+anfänglich volle Kopplung $-1$, die der Zugtransport mit der Relaxationszeit
+$\tau_\mathrm{w}=L/v$ abbaut, also $-e^{-t/\tau_\mathrm{w}}$. Im Frequenzbereich
+ist das ein \textbf{Washout-} (Hochpass-) Glied:
+\begin{equation}
+W(s)\;=\;\frac{\tau_\mathrm{w}\,s}{\tau_\mathrm{w}\,s+1},
+\qquad
+W(0)=0,\quad W(\infty)=1,\quad |W(\mathrm j/\Tt)|=\tfrac{1}{\sqrt2}\approx0{,}71\;\;(\text{nahe }\kappa) .
+\label{eq:washout}
+\end{equation}
+Die exakte Eingangskopplung der Kaskade ist daher nicht $\mathbf B$, sondern
+\begin{equation}
+\mathbf B(s)=\begin{bmatrix}1&0&0\\ -W(s)&1&0\\ 0&-W(s)&1\end{bmatrix}
+\;\Longrightarrow\;
+\mathbf D(s)=\mathbf B(s)^{-1}
+=\begin{bmatrix}1&0&0\\ W(s)&1&0\\ W^2(s)&W(s)&1\end{bmatrix}.
+\label{eq:Ddyn}
+\end{equation}
+$\mathbf D(s)$ ist der \textbf{dynamische Entkoppler}: strukturell identisch
+mit $\mathbf B^{-1}$, aber jedes $\kappa$ ist durch $W(s)$ ersetzt. Die
+Implementierung ist denkbar einfach, denn $W\{x\}=x-\mathrm{TP}_1\{x\}$:
+kompensiert wird nur der \emph{frische Anteil} des Nachbar-Stellbefehls ---
+der Teil, der jünger ist als die Transportzeit. Was älter ist, hat der
+Zugtransport bereits selbst ausgeglichen und darf \emph{nicht} mehr
+kompensiert werden.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_decoupler.pdf}
+\caption{Folgefeld $e_2$, während Werk~1 eine 200-$\mu$m-Korrektur fährt
+(Feld~2 mit Standard-PI geregelt). \textbf{Links} langsame Korrektur
+($3\,\mathrm s\gg\Tt$): die wahre Kopplung ist fast vollständig ausgewaschen
+--- der statische Entkoppler injiziert seine $\kappa$-Kompensation trotzdem und
+\emph{verdoppelt} die Störung ($25$ statt $14\,\mu$m) bei umgekehrtem
+Vorzeichen. \textbf{Rechts} schnelle Korrektur ($0{,}4\,\mathrm s\sim\Tt$): die
+Kopplung ist nahezu voll, $\kappa=0{,}6$ unterkompensiert ($92$ statt
+$108\,\mu$m --- kaum Gewinn). Der dynamische Entkoppler $W(s)$ hält das
+Folgefeld in beiden Fällen exakt bei null.}
+\label{fig:decoupler}
+\end{figure}
+
+\begin{merkbox}[Zug- vs.\ Register-Entkopplung --- der entscheidende Unterschied]
+\textbf{Zugregelung:} Die Eingangskopplung ist \emph{algebraisch} --- eine
+Walzengeschwindigkeit wirkt über $EA(v_i-v_{i-1})$ \emph{augenblicklich} auf
+beide Nachbarzonen. Das statische $\mathbf B^{-1}$ (kumulative
+Geschwindigkeitskette) ist deshalb für den Eingangskanal \emph{exakt}; übrig
+bleibt nur die langsame Zustandskopplung des Zugtransports (Vorsteuerung).
+\textbf{Registerregelung:} Die Eingangskopplung läuft selbst \emph{über} den
+Zugtransport --- sie ist verzögert und gefiltert, ein Washout. Statisch
+entkoppeln heißt hier: zur falschen Zeit kompensieren. Eine
+\emph{Differenz-Totzeit} zwischen den Kanälen ist dagegen \textbf{nicht}
+nötig: direkter Pfad und Koppelpfad erreichen ihre Sensoren mit derselben
+Totzeit $\Tt$ \eqref{eq:cascade} --- die „Laufzeit`` steckt in der
+Washout-Zeitkonstante $\tau_\mathrm{w}=L/v$, nicht in einem zusätzlichen
+Versatz.
+\end{merkbox}
+
+\paragraph{Drehzahlführung und diskrete Implementierung.}
+$\tau_\mathrm{w}=L/v$ ist drehzahlabhängig --- der Washout muss
+geschwindigkeitsgeführt werden, oder man implementiert ihn (konsequent zu
+Abschn.~\ref{sec:laenge}) im \emph{Längenbereich}: Dort ist die
+Relaxationsstrecke konstant $L$, und rapportgetaktet ($\Delta\xi=L_\mathrm{R}$)
+wird der Tiefpass-Pol rein geometrisch, $a=e^{-L_\mathrm{R}/L}=e^{-1/d}$
+(für $d=1$: $a=e^{-1}\approx0{,}368$). Drei Zeilen je Rapport-Takt und Achse:
+\begin{center}
+\ttfamily\small
+lp $\leftarrow$ a$\cdot$lp + (1$-$a)$\cdot$v\textsubscript{i-1}\quad
+// TP\textsubscript{1} des Nachbar-Befehls\\
+w \,$\leftarrow$ v\textsubscript{i-1} $-$ lp\hspace{5.2em}
+// Washout = frischer Anteil\\
+u\textsubscript{i} $\leftarrow$ v\textsubscript{i} + w \,($+$ w\textsubscript{kaskadiert} für $i\!-\!2$)
+\end{center}
+Der Entkoppler ist ein reiner Vorsteuerpfad: Ein Fehler in
+$\tau_\mathrm{w}$ von $\pm30\,\%$ verschlechtert nur die Kompensationsgüte
+(im Grenzfall degeneriert er Richtung statischem Verhalten), gefährdet aber
+nie die Stabilität der Schleifen.
+
+\subsection{Hilft der Entkoppler auch bei Störungen auf Achse 1?}\label{sec:dynent_dist}
+Eine berechtigte Frage: Der Entkoppler kompensiert \emph{Stellbefehle} ---
+externe Störungen kennt er nicht. Pflanzen sich Störungen nicht ohnehin
+transportverzögert und washout-gefiltert fort, sodass Entkopplung hier
+unnötig wäre? Die Antwort steckt in einer genauen Buchführung: Bei einer
+Zugstörung $d_1$ auf Feld~1 erhält das Folgefeld \textbf{zwei zeitversetzte
+Treffer gleichen Vorzeichens}:
+\begin{equation}
+\dot e_2 \;\supset\; \underbrace{+\,W\{d_1\}(t-\Tt)}_{\text{durchlaufende Störung}}
+\;\underbrace{-\,W\{u_1\}(t-\Tt)}_{\text{Korrektur-Kopplung}},
+\qquad u_1\to -d_1
+\;\Rightarrow\; \text{beide Terme addieren sich.}
+\label{eq:zwei_treffer}
+\end{equation}
+Die Korrektur für Feld~1 wird der Bahn von Feld~2 \emph{entnommen} ---
+sie wirkt dort in dieselbe Richtung wie die durchreisende Störung selbst.
+Ohne Entkoppler trifft das Folgefeld also annähernd die doppelte Störenergie;
+der Washout-Entkoppler entfernt exakt den zweiten Treffer und
+\textbf{halbiert} die Auswirkung (Abb.~\ref{fig:dist_decoupler}:
+$297\to145\,\mu$m Spitzenfehler). Der erste Treffer --- die Störung selbst ---
+ist für den Entkoppler prinzipiell unsichtbar; hier greift die Intuition:
+ihr Gleichanteil stirbt im Washout der Transportphysik von selbst, der
+transiente Puls bleibt. Vollständig beseitigen lässt er sich nur per
+\textbf{Störgrößen-Aufschaltung}: $\hat d_1$ (aus dem Störbeobachter,
+Abschn.~\ref{sec:kalman}, oder der Zugmessung, Gl.~\ref{eq:zugff}) wird
+längenversetzt um ein Feld stromabwärts mitkompensiert --- ein weiteres
+„sinnvolles`` Transportglied im Sinne von Tab.~\ref{tab:transport}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_dist_decoupler.pdf}
+\caption{Zugstörung $0{,}8$\,mm/s auf Feld~1 (grau: $e_1$ als Referenz).
+Ohne Entkoppler trifft das Folgefeld die durchlaufende Störung \emph{plus}
+die gleichgerichtete Korrektur-Kopplung von Achse~1 ($297\,\mu$m --- fast so
+viel wie Feld~1 selbst). Der Washout-Entkoppler entfernt den Korrekturanteil
+und halbiert den Fehler ($145\,\mu$m); erst die zusätzliche
+Störgrößen-Aufschaltung von $\hat d_1$ stromabwärts eliminiert auch den
+durchlaufenden Anteil.}
+\label{fig:dist_decoupler}
+\end{figure}
+
+% ============================ 10 EXAKTE PI ============================
+% ============================ TEIL C ============================
+\section*{\color{primary}\rule{\linewidth}{1pt}\\[4pt]Teil C --- Regelung}
+\addcontentsline{toc}{section}{Teil C --- Regelung}
+\vspace{-0.3em}
+\noindent\small\color{gray60}Der Reglerbaukasten --- jeweils Prinzip, dann exakte Theorie: PI, Smith-Prädiktor, ILC, Zwei-Freiheitsgrade-Struktur und Kalman-Filter.\normalsize\color{black}
+
+\section{Die Regelung}\label{sec:reglerwahl}
+
+\subsection{Warum die Totzeit alles bestimmt}
+Ein Integrator allein ist harmlos: schon ein P-Regler regelt eine Sprungstörung
+auf Null aus. Die \textbf{Totzeit} dagegen begrenzt, wie schnell (mit welcher
+Verstärkung) man regeln darf, ohne instabil zu werden. Für den offenen Kreis mit
+P-Verstärkung $K_p$,
+\begin{equation}
+L(s)=K_p\,\frac{K_{\mathrm s}}{s}\,e^{-\Tt s},
+\end{equation}
+liegt die Durchtrittsfrequenz bei $\omega_c \approx K_p K_{\mathrm s}$, und die
+Totzeit zieht dort die Phase um $\omega_c \Tt$ (im Bogenmaß) zusätzlich nach unten.
+Für eine gesunde Phasenreserve von $\approx\SI{60}{\degree}$ folgt die einfache,
+praktisch sehr nützliche Faustformel:
+\begin{equation}
+\boxed{\;\omega_c \,\Tt \;\lesssim\; 0{,}5\;}
+\qquad\Rightarrow\qquad
+\omega_c \;\lesssim\; \frac{0{,}5}{\Tt} \;=\; \frac{0{,}5\,v}{L}.
+\label{eq:bw}
+\end{equation}
+
+\begin{merkbox}[Die wichtigste Konsequenz]
+Die erreichbare Regelbandbreite ist \textbf{durch die Totzeit gedeckelt} ---
+und weil $\Tt=L/v$ \emph{von der Bahngeschwindigkeit abhängt}, ändert sich die
+Strecke mit der Maschinengeschwindigkeit. Kürzere Zwischenfelder ($L\downarrow$)
+und höhere Geschwindigkeit erlauben schnellere Regelung.
+\end{merkbox}
+
+\subsection{Lösung A (deckt \texorpdfstring{\SI{80}{\percent}}{80 Prozent} ab): PI-Regler}
+Der industrielle Standard ist ein \textbf{PI-Regler}
+\begin{equation}
+C(s)=K_p\left(1+\frac{1}{T_i\,s}\right),
+\end{equation}
+konservativ nach~\eqref{eq:bw} ausgelegt. Der I-Anteil sorgt für bleibende
+Genauigkeit auch bei \emph{rampenförmigen} Störungen (z.\,B.\ langsam driftender
+Zug); $K_p$ wird so gewählt, dass $\omega_c \Tt \lesssim 0{,}5$ eingehalten ist.
+Praktisch wird $K_p$ mit der Geschwindigkeit nachgeführt (\emph{Gain-Scheduling}),
+damit die Reserve über den ganzen Drehzahlbereich erhalten bleibt.
+
+\subsection{Lösung B (die letzten \texorpdfstring{\SI{20}{\percent}}{20 Prozent}): Totzeitkompensation}
+Reicht die Bandbreite aus~\eqref{eq:bw} nicht, kompensiert man die Totzeit explizit
+mit einem \textbf{Smith-Prädiktor}: ein internes Modell sagt die Wirkung der
+Stellgröße \emph{ohne} Verzögerung voraus, sodass der Regler auf die prädizierte
+Größe statt auf den verspäteten Messwert reagiert. Damit lässt sich $K_p$
+deutlich anheben. Genau dieser Ansatz wird in der Praxis der Registerregelung
+eingesetzt, die das System ausdrücklich als \emph{Totzeitsystem} identifiziert und
+mit Smith-Struktur regelt~\cite{ieee2007smith}.
+
+\begin{tcolorbox}[colback=white, colframe=gray60, boxrule=0.6pt, arc=2pt]
+\textbf{Achtung -- der Preis der Kompensation.} Der Smith-Prädiktor ist nur so gut
+wie sein Modell. Da $\Tt=L/v$ geschwindigkeitsabhängig ist, \emph{muss die Totzeit
+im Prädiktor mit $v$ mitgeführt werden}. Bei falscher Totzeit verschlechtert sich
+die Stabilität schnell --- deshalb in \SI{80}{\percent} der Fälle erst den robusten
+PI ausreizen.
+\end{tcolorbox}
+
+\subsection{Lösung C (Feinschliff): Vorsteuerung \& Entkopplung}
+Da Oberlauf-Störungen \emph{messbar} sind (Zug, Registerfehler des Vorwerks), lassen
+sie sich \textbf{vorsteuern}, bevor sie wirken --- die Regelung muss dann nur noch
+Reste ausgleichen. In Mehrlagen-Systemen werden die Werke zusätzlich
+\emph{entkoppelt}; moderne Arbeiten nutzen hierfür Vorsteuerung kombiniert mit
+aktiver Störgrößenunterdrückung (ADRC)~\cite{adrc2014}. Für das Grundverständnis
+gilt: Vorsteuerung ist „kostenloser`` Gewinn, solange das Modell stimmt.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, line width=0.8pt, font=\small,
+   block/.style={draw=primary, fill=primary!8, minimum height=0.95cm, minimum width=1.7cm},
+   sum/.style={draw, circle, inner sep=0pt, minimum size=6mm}]
+  \node (ref) at (-4.0,0) {$e_\mathrm{soll}=0$};
+  \node[sum] (e) at (-2.4,0) {};
+  \draw (e.north east)--(e.south west) (e.north west)--(e.south east);
+  \node[block] (c) at (-0.6,0) {Regler $C(s)$};
+  \node[block] (act) at (1.9,0) {Aktor};
+  \node[block, fill=primary!16] (p) at (4.6,0) {$\dfrac{K_\mathrm s}{s}e^{-\Tt s}$};
+  \node (out) at (7.4,0) {$e$};
+  \draw[->] (ref)--(e) node[midway,above]{};
+  \draw[->] (e)--(c);
+  \draw[->] (c)--(act);
+  \draw[->] (act)--(p);
+  \draw[->] (p)--(out);
+  % Rückführung
+  \draw[->] (6.5,0) |- (0.0,-1.5) -| (e.south) node[pos=0.25,below,gray60]{Markensensor (Messung)};
+  \node[above=1pt of p, gray60]{Strecke};
+\end{tikzpicture}
+\caption{Geschlossener Regelkreis. Sollwert ist $e_\mathrm{soll}=0$; der Regler
+stellt über den Aktor die relative Geschwindigkeit nach, der Markensensor schließt
+den Kreis.}
+\label{fig:loop}
+\end{figure}
+
+% ============================ 5 ============================
+\section{Exakte Auslegung des PI-Reglers}\label{sec:piexakt}
+
+\subsection{Offene Kette}
+Mit $C(s)=K_p\!\left(1+\frac{1}{T_i s}\right)$ und $G(s)=\frac{K_\mathrm{s}}{s}e^{-\Tt s}$:
+\begin{equation}
+L(s)=C(s)G(s)=K_pK_\mathrm{s}\,\frac{1+T_i s}{T_i\,s^2}\,e^{-\Tt s}.
+\label{eq:Lopen}
+\end{equation}
+Betrag und Phase:
+\begin{align}
+|L(j\omega)| &= \frac{K_pK_\mathrm{s}}{T_i\,\omega^2}\sqrt{1+(\omega T_i)^2},\\
+\angle L(j\omega) &= -\pi + \arctan(\omega T_i) - \omega\Tt .
+\label{eq:phase}
+\end{align}
+Die beiden Integratoren (Regler-I und Strecken-I) liefern die Grundphase $-\pi$,
+die PI-Nullstelle bis zu $+\tfrac{\pi}{2}$ Vorhalt, die Totzeit den linear
+wachsenden Verzug $-\omega\Tt$.
+
+\subsection{Fundamentale Totzeitgrenze}
+Aus \eqref{eq:phase} folgt der Phasenrand
+$\varphi_\mathrm{R}(\omega_c)=\arctan(\omega_c T_i)-\omega_c\Tt$. Da
+$\arctan(\cdot)<\tfrac{\pi}{2}$, gilt unabhängig von der Reglerwahl die harte
+Schranke
+\begin{equation}
+\boxed{\;\varphi_{\mathrm{R,max}}(\omega_c) \;=\; \frac{\pi}{2}-\omega_c\Tt\;}
+\qquad\Longrightarrow\qquad
+\omega_c \;<\; \frac{\pi}{2\Tt}\;\;(\text{für }\varphi_\mathrm{R}>0).
+\label{eq:pmlimit}
+\end{equation}
+Ein brauchbarer Phasenrand $\varphi_\mathrm{R}\!\approx\!50^\circ$ verlangt
+$\omega_c\Tt\lesssim0{,}5$, d.\,h.\ $\omega_c\lesssim 0{,}5/\Tt$ --- die in
+in Abschn.~\ref{sec:reglerwahl} genannte Faustregel ist hier exakt hergeleitet.
+
+\subsection{Geschlossene Auslegeformel}
+Vorgabe von Durchtrittsfrequenz $\omega_c$ und Phasenrand $\varphi_\mathrm{R}$.
+Aus der Phasenbedingung
+$\arctan(\omega_c T_i)=\varphi_\mathrm{R}+\omega_c\Tt$ und der Betragsbedingung
+$|L(j\omega_c)|=1$ ergeben sich \emph{exakt}:
+\begin{kernbox}[PI-Auslegung aus $(\omega_c,\varphi_\mathrm{R})$]
+\begin{equation}
+T_i=\frac{\tan\!\left(\varphi_\mathrm{R}+\omega_c\Tt\right)}{\omega_c},
+\qquad
+K_p=\frac{T_i\,\omega_c^{2}}{K_\mathrm{s}\sqrt{1+(\omega_c T_i)^2}}.
+\label{eq:pidesign}
+\end{equation}
+Gültig, solange $\varphi_\mathrm{R}+\omega_c\Tt<\tfrac{\pi}{2}$ (sonst ist die
+Vorgabe mit einem PI nicht erreichbar; vgl.\ \eqref{eq:pmlimit}).
+\end{kernbox}
+Zahlenbeispiel ($\Tt=\SI{0.25}{\second}$, $K_\mathrm{s}=1$):
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$\omega_c$ [rad/s] & $\varphi_\mathrm{R}$ [$^\circ$] & $\omega_c\Tt$ [$^\circ$] & $T_i$ [s] & $K_p$ & $|L(j\omega_c)|$\\
+\midrule
+1{,}5 & 60 & 21{,}5 & 4{,}45 & 1{,}48 & 1{,}00\\
+2{,}0 & 50 & 28{,}6 & 2{,}49 & 1{,}96 & 1{,}00\\
+2{,}5 & 40 & 35{,}8 & 1{,}58 & 2{,}42 & 1{,}00\\
+\bottomrule
+\end{tabular}
+\caption{Exakte PI-Auslegung nach \eqref{eq:pidesign}; numerisch verifiziert.}
+\end{table}
+
+Für integrierende Strecken mit Totzeit existiert mit den \emph{SIMC}-Regeln eine
+gleichwertige, modellreduktionsbasierte Alternative~\cite{skogestad2003}; beide
+führen für die hier vorliegende I-T$_t$-Strecke auf vergleichbare $(K_p,T_i)$.
+
+\subsection{Sensitivität und die Grenze der Störunterdrückung}
+Mit Sensitivität $S=\frac{1}{1+L}$ und Komplementärsensitivität $T=\frac{L}{1+L}$
+gilt $S+T=1$. Für eine zylindersynchrone Störung bei
+$\omega_\mathrm{rev}=2\pi f_\mathrm{rev}\approx\SI{16}{\radian\per\second}$ liegt
+$\omega_\mathrm{rev}\gg\omega_c$, dort ist $|L(j\omega_\mathrm{rev})|\ll1$ und
+folglich
+\begin{equation}
+|S(j\omega_\mathrm{rev})|=\frac{1}{|1+L|}\approx 1 .
+\end{equation}
+Der Regelkreis \emph{verstärkt} solche Störungen weder noch dämpft er sie ---
+er ist „durchsichtig``. Das ist die exakte Aussage hinter
+„Feedback hilft bei $f_\mathrm{rev}$ nicht`` und die quantitative Motivation für
+die ILC (Abschn.~\ref{sec:ilc}). Die Bode-Integralbedingung (Wasserbett)
+$\int_0^\infty\ln|S(j\omega)|\,\mathrm{d}\omega=0$ für die hier doppelt
+integrierende Kette zeigt zudem: jede zusätzliche Tieffrequenz-Dämpfung wird
+anderswo mit Verstärkung bezahlt.
+
+% ============================ 11 SMITH EXAKT ============================
+\section{PI-Regler mit Smith-Prädiktor}\label{sec:smithprinzip}
+
+\subsection{Struktur}
+Der Smith-Prädiktor stellt dem Regler ein \emph{verzögerungsfreies} Modellbild
+zur Seite. Mit dem Modell-Integrator $y_m(t)=\int u_{\mathrm{fb}}\,\mathrm{d}t$
+(Streckenmodell ohne Totzeit, $K_{\mathrm s}=1$) lautet der prädizierte Fehler
+\begin{equation}
+\hat e(t) \;=\; e(t) \;+\; \bigl[\,y_m(t) - y_m(t-\Tt)\,\bigr],
+\label{eq:pred}
+\end{equation}
+wobei der Klammerterm die \emph{bereits gestellte, aber noch nicht gemessene}
+Korrektur („in der Leitung``) erfasst. Das Regelgesetz nutzt diese Prädiktion
+für die schnelle (P-)Wirkung, lässt den Integralanteil aber auf dem
+\textbf{echten} Fehler $e$ wirken:
+\begin{equation}
+\boxed{\;u_{\mathrm{fb}}(t) \;=\; -K_p\,\hat e(t)\;-\;\frac{K_p}{T_i}\!\int_0^t e(\tau)\,\mathrm{d}\tau\;}
+\label{eq:smithpi}
+\end{equation}
+
+\begin{tcolorbox}[colback=white, colframe=gray60, boxrule=0.6pt, arc=2pt]
+\textbf{Warum der I-Anteil auf $e$ und nicht auf $\hat e$?} Der klassische
+Smith-Prädiktor hat bei \emph{integrierenden} Strecken einen bekannten Makel:
+für eine Lastsprung-Störung bleibt ein stationärer Offset $e_\infty = d\cdot\Tt$
+stehen. Lässt man den Integralanteil dagegen auf dem gemessenen Fehler $e$
+arbeiten, wird $e\to 0$ erzwungen --- der Offset verschwindet. Dies ist die
+praktische, integrierfähige Variante des Dead-Time-Compensators.
+\end{tcolorbox}
+
+\subsection{Ergebnis: deutlich schnelleres Ausregeln}
+Abb.~\ref{fig:sim-smith} vergleicht den konservativen PI (totzeitbedingt
+verstärkungsbegrenzt, $\omega_c\Tt<0{,}5$) mit dem Smith-PI bei einer
+Zug-Sprungstörung im ersten Feld.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_smith.pdf}
+\caption{Sprungstörung (\SI{0.8}{\milli\meter\per\second} ab $t=\SI{0.5}{\second}$).
+Beide Regler teilen denselben \emph{unvermeidbaren} Totzeit-Ausschlag
+$\approx d\cdot\Tt$ (die Störung wirkt stromabwärts des Aktors). Der Smith-PI
+regelt danach in $\approx\SI{1.4}{\second}$ unter \SI{50}{\micro\meter} aus,
+der reine PI braucht $\approx\SI{3.1}{\second}$.}
+\label{fig:sim-smith}
+\end{figure}
+
+\begin{merkbox}[Was Smith kann -- und was nicht]
+Der Smith-Prädiktor \emph{kann} die Totzeit aus dem Regelkreis „herausrechnen``
+und so die Verstärkung anheben (schnelleres Ausregeln). Er \emph{kann nicht}
+den ersten Ausschlag $\approx d\cdot\Tt$ verhindern: Eine Störung, die
+stromabwärts des Aktors einwirkt, läuft erst eine Totzeit, bevor die Korrektur
+sie überhaupt erreichen kann. Das ist eine \emph{physikalische} Grenze, keine
+Reglerschwäche.
+\end{merkbox}
+
+Abb.~\ref{fig:sim-cascade} zeigt die Kaskadenkopplung: derselbe Sprung in Feld~1
+pflanzt sich gedämpft und verzögert in $e_2$ und $e_3$ fort --- jeder Folgefehler
+erscheint um eine weitere Totzeit später und wird vom jeweiligen Regler
+ausgeglichen.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_cascade.pdf}
+\caption{Stromabwärts-Fortpflanzung der Störung über die drei Felder
+(Smith-PI). Jeder Folgefehler ist zeitversetzt und durch $\kappa$ gedämpft.}
+\label{fig:sim-cascade}
+\end{figure}
+
+% ============================ 8 ILC ============================
+\section{Smith-Prädiktor: exakte Übertragungsfunktionen}
+
+\subsection{Struktur und Schließgleichungen}
+Mit verzögerungsfreiem Modell $P_n(s)=\frac{K_\mathrm{s}}{s}$ und nominellem
+$P(s)=P_n(s)e^{-\Tt s}$ stellt der Prädiktor dem Regler das Signal
+$y_p=y+P_n(1-e^{-\Tt s})u$ zur Verfügung. Auflösen der Schleife
+$u=C(r-y_p)$ ergibt \emph{exakt}
+\begin{align}
+\frac{Y}{R}(s) &= \frac{C P_n}{1+C P_n}\,e^{-\Tt s},
+\label{eq:smith_yr}\\[2pt]
+\frac{Y}{D}(s) &= 1-\frac{C P_n}{1+C P_n}\,e^{-\Tt s}.
+\label{eq:smith_yd}
+\end{align}
+Im \emph{Führungsverhalten} \eqref{eq:smith_yr} ist die charakteristische
+Gleichung $1+CP_n=0$ \textbf{totzeitfrei} --- der Prädiktor hat die Totzeit aus
+dem Nenner entfernt. Im \emph{Störverhalten} \eqref{eq:smith_yd} steht
+$e^{-\Tt s}$ weiterhin im Zähler: die Totzeit bleibt physikalisch wirksam, der
+erste Ausschlag $\approx d\!\cdot\!\Tt$ ist nicht kompensierbar.
+
+\subsection{Auslegung auf dem verzögerungsfreien Integrator}
+Da der Nenner nur $P_n=\frac{K_\mathrm{s}}{s}$ enthält, wird der PI auf einer
+\emph{reinen Integratorstrecke} entworfen. Die charakteristische Gleichung
+\begin{equation}
+1+C(s)P_n(s)=0 \;\Longleftrightarrow\; s^2+K_pK_\mathrm{s}\,s+\frac{K_pK_\mathrm{s}}{T_i}=0
+\end{equation}
+ist ein Standard-PT$_2$-Polynom $s^2+2\zeta\omega_n s+\omega_n^2$. Koeffizientenvergleich:
+\begin{kernbox}[Smith-PI als PT$_2$-Vorgabe]
+\begin{equation}
+\omega_n^2=\frac{K_pK_\mathrm{s}}{T_i},\quad 2\zeta\omega_n=K_pK_\mathrm{s}
+\;\Longrightarrow\;
+\boxed{\,K_p=\frac{2\zeta\omega_n}{K_\mathrm{s}},\qquad T_i=\frac{2\zeta}{\omega_n}\,}
+\label{eq:smithpt2}
+\end{equation}
+\end{kernbox}
+Beispiel $\zeta=0{,}8$, $\omega_n=\SI{4}{\radian\per\second}$:
+$K_p=6{,}4$, $T_i=\SI{0.4}{\second}$. Die erreichbare $\omega_n$ ist nun
+\emph{nicht} mehr durch die Totzeit im Nenner begrenzt, sondern durch
+Modellgüte (s.\,u.) und Stellgrößenbeschränkung.
+
+\subsection{Integrierende Strecke: der Offset und seine Behebung}
+Bei reiner I-Wirkung auf den \emph{prädizierten} Fehler bleibt für eine
+Laststörung der bekannte stationäre Offset $e_\infty=d\,\Tt$ stehen (das
+Modell $P_n$ „sieht`` die ausgangsseitige Störung nie). Abhilfe: der I-Anteil
+wirkt auf dem \emph{gemessenen} Fehler $e$, der P-Anteil auf der Prädiktion:
+\begin{equation}
+u_\mathrm{fb}(t)=-K_p\,\hat e(t)-\frac{K_p}{T_i}\!\int_0^t e(\tau)\,\mathrm{d}\tau,
+\qquad
+\hat e=e+\bigl[y_m(t)-y_m(t-\Tt)\bigr].
+\label{eq:smith_mod}
+\end{equation}
+Dann erzwingt der Integrator $e(\infty)=0$ auch bei integrierender Strecke.
+
+\subsection{Robuste Stabilität bei Modellfehler}
+Mit multiplikativer Unbestimmtheit $P=P_n e^{-\Tt s}\,(1+\Delta_m(s))$ und
+$|\Delta_m(j\omega)|\le \ell_m(\omega)$ lautet die hinreichende Bedingung für
+robuste Stabilität des Smith-Kreises
+\begin{equation}
+\bigl|T_0(j\omega)\bigr|\;\ell_m(\omega)<1\quad\forall\omega,
+\qquad T_0=\frac{C P_n}{1+C P_n},
+\label{eq:smith_robust}
+\end{equation}
+mit dem \emph{totzeitfreien} $T_0$. Eine fehlerhaft geschätzte Totzeit
+$\widehat{\Tt}=\Tt+\delta$ wirkt wie
+$\ell_m(\omega)=|e^{-j\omega\delta}-1|\approx|\omega\delta|$ --- der Modellfehler
+wächst linear mit der Frequenz und deckelt $\omega_n$ in \eqref{eq:smithpt2}.
+Praktisch: $\omega_n\,\delta\lesssim0{,}3$. Daher wird $\Tt=L/v$
+geschwindigkeitsgeführt nachgeführt. Für unsichere oder schwankende Totzeit ist
+der \emph{gefilterte} Smith-Prädiktor (Normey-Rico) mit Prädiktorfilter
+$F_r(s)$, $F_r(0)=1$, vorzuziehen; $F_r$ formt $\ell_m$-Robustheit und
+Störrückkehr unabhängig von $C$.
+
+% ============================ 12 DISKRET ============================
+\section{Wie kann ILC hier helfen?}
+
+\subsection{Das Problem, das Feedback nicht löst}
+Druckzylinder erzeugen \textbf{zylindersynchrone} Störungen: Exzentrizität,
+Lagerschlag, Gravurtiefen-Schwankung wiederholen sich \emph{exakt jede
+Umdrehung}. Ihre Frequenz $f_{\mathrm{rev}}$ liegt --- wie oben gezeigt --- weit
+über der totzeitbegrenzten Regelbandbreite. Feedback (auch mit Smith) kann sie
+deshalb nicht unterdrücken; in der Literatur heißt das, PID-artige Regelung könne
+den Registerfehler „wegen Verzögerung`` nicht gegen Null
+führen~\cite{wang2023stilc}.
+
+\subsection{Die Idee: über Wiederholungen lernen}
+\textbf{Iterative Learning Control (ILC)} ist eine \emph{lernende Vorsteuerung}
+für \emph{repetitive} Prozesse: Statt in Echtzeit zu reagieren, baut sie über
+aufeinanderfolgende Umläufe ein komplettes Stell-\emph{profil} $u_{\mathrm{ff}}(\tau)$
+auf, das die wiederkehrende Störung im Voraus kompensiert~\cite{bristow2006,
+wang2023stilc}. Die Gesamtstellgröße ist
+\begin{equation}
+u_i(t) \;=\; \underbrace{u_{\mathrm{fb},i}(t)}_{\text{PI+Smith}}
+\;+\;\underbrace{u_{\mathrm{ff},i}(\tau)}_{\text{ILC, } \tau=t \bmod T_{\mathrm{rev}}}.
+\end{equation}
+$u_{\mathrm{fb}}$ erledigt nicht-periodische Störungen (Sprünge, Drift),
+$u_{\mathrm{ff}}$ die periodischen.
+
+\subsection{Beispiel-Lerngesetz}
+Wie sieht eine konkrete ILC aus? Von Umlauf $k$ zu $k\!+\!1$ wird das Profil
+phasenweise korrigiert. Die Strecke $u_{\mathrm{ff}}\!\to\!e$ ist hier ein
+\emph{Integrator mit Totzeit}, $\tfrac{1}{s}e^{-\Tt s}$. Ein robustes Lerngesetz
+muss diese Strecke näherungsweise invertieren:
+\begin{kernbox}[ILC-Lerngesetz (D-Typ mit Totzeit-Vorhalt)]
+\begin{equation}
+u_{\mathrm{ff}}^{\,k+1}(\tau) \;=\; \mathcal{Q}\!\left\{\,
+u_{\mathrm{ff}}^{\,k}(\tau) \;-\; \gamma\,\dot e^{\,k}\!\bigl(\tau+\Tt\bigr)\right\}
+\label{eq:ilc}
+\end{equation}
+\begin{itemize}[leftmargin=1.3em, itemsep=2pt, topsep=2pt]
+\item \textbf{Ableitung} $\dot e$ hebt den Integrator $\tfrac{1}{s}$ auf,
+\item \textbf{Vorhalt} um $\Tt$ richtet Ursache (Stellen) und Wirkung (Messen)
+      phasenrichtig aus,
+\item \textbf{Q-Filter} (nullphasige Glättung) sichert Robustheit gegen
+      Rauschen und Modellfehler.
+\end{itemize}
+Im Idealfall gilt $\gamma\,\mathcal{L}\,G(\mathrm j\omega)\approx\gamma$, also
+monotone Konvergenz für $0<\gamma<2$.
+\end{kernbox}
+
+\subsection{Ergebnis: Lernen schlägt Bandbreite}
+Abb.~\ref{fig:sim-ilc} zeigt die zylindersynchrone Störung
+($\SI{2.55}{\hertz}$). Ohne ILC bleibt eine periodische Schwingung von
+$\pm\SIrange{70}{100}{\micro\meter}$ stehen (Feedback ist „taub`` für diese
+Frequenz). Mit ILC schrumpft der Spitzenfehler über $\sim\!7$ Lerndurchläufe von
+$\SI{75}{\micro\meter}$ auf $\SI{7}{\micro\meter}$ ($-\SI{91}{\percent}$).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_ilc_time.pdf}\\[4pt]
+\includegraphics[width=\linewidth]{fig_ilc_conv.pdf}
+\caption{\textbf{Oben:} Zeitverlauf $e_1$ ohne/mit gelernter ILC.
+\textbf{Unten links:} monotone Konvergenz des Spitzenfehlers je Lerndurchlauf
+(Toleranz nach $\sim\!3$ Iterationen erreicht). \textbf{Unten rechts:} das
+gelernte Vorsteuerprofil $u_{\mathrm{ff},1}(\tau)$ --- es bildet (bis auf den
+Totzeit-Vorhalt) gerade die Gegenstörung ab; seine Amplitude
+$\approx\SI{1.3}{\milli\meter\per\second}$ entspricht exakt der
+Störamplitude.}
+\label{fig:sim-ilc}
+\end{figure}
+
+\subsection{Einordnung und Grenzen}
+ILC ist kein Ersatz, sondern eine \textbf{Ergänzung} des Feedbacks. Sie hilft
+genau dann, wenn die Störung \emph{wiederholbar} ist (zylinder- oder
+bahnsynchron). Voraussetzungen und Grenzen:
+\begin{itemize}[leftmargin=1.4em, itemsep=3pt]
+\item \textbf{Periodizität nötig:} ILC lernt nur, was sich wiederholt. Bei
+      Geschwindigkeitsänderung verschiebt sich $T_{\mathrm{rev}}$ --- das Profil
+      muss winkel- statt zeitbasiert geführt werden (daher „spatial/terminal``
+      ILC in der R2R-Literatur~\cite{wang2023stilc}).
+\item \textbf{Q-Filter als Sicherheitsnetz:} Er begrenzt das Lernen auf
+      verlässliche Frequenzen und verhindert Aufschaukeln bei Modellfehlern ---
+      um den Preis eines kleinen Restfehlers.
+\item \textbf{Alternative Sichtweise:} Kontinuierlich laufend entspricht ILC der
+      \emph{Repetitive Control} (interner Modell-Regler für periodische Signale),
+      die auf Industriedruckmaschinen erprobt ist~\cite{repc2019}.
+\end{itemize}
+
+\begin{merkbox}[ILC in einem Satz]
+Feedback (PI+Smith) bekämpft \emph{einmalige} Störungen so schnell, wie es die
+Totzeit erlaubt; ILC \emph{lernt} die \emph{wiederkehrenden} Störungen weg ---
+und durchbricht damit die Bandbreitengrenze, an der reines Feedback scheitert.
+\end{merkbox}
+
+% ============================ TEIL II ============================
+\section{ILC: exakte Theorie und Implementierung}\label{sec:ilc}
+
+\subsection{Lifted-System-Darstellung}
+Ein Durchlauf (Umlauf) habe $N$ Abtastpunkte. Mit den Supervektoren
+$\mathbf{u}_k=[u_k(0),\dots,u_k(N\!-\!1)]^{\!\top}$ und analog $\mathbf{e}_k$ ist
+die abgetastete, linear-zeitinvariante Strecke vom ILC-Eingang zum Fehler
+\begin{equation}
+\mathbf{e}_k=\mathbf{d}-\mathbf{P}\,\mathbf{u}_k,\qquad
+\mathbf{P}=\begin{bmatrix} p_1 & & \\ p_2 & p_1 & \\ \vdots & \ddots & \ddots\\ p_N & \cdots & p_2 & p_1\end{bmatrix},
+\label{eq:lifted}
+\end{equation}
+mit den Markov-Parametern $p_i$ (Impulsantwort) der Strecke
+\eqref{eq:Gz}; $\mathbf{d}$ ist die (über die Durchläufe identische,
+wiederholbare) Störung. $\mathbf{P}$ ist unteres Toeplitz-Dreieck --- Kausalität.
+
+\subsection{Lerngesetz und Fehler-Rekursion}
+Allgemeines lineares Lerngesetz mit Lernoperator $\mathbf{L}$ und Robustheitsfilter
+$\mathbf{Q}$:
+\begin{equation}
+\mathbf{u}_{k+1}=\mathbf{Q}\bigl(\mathbf{u}_k+\mathbf{L}\,\mathbf{e}_k\bigr).
+\label{eq:ilclaw}
+\end{equation}
+Einsetzen von \eqref{eq:lifted} (und Kommutativität im
+zirkulanten/frequenzdiagonalen Fall) liefert die \textbf{Fehler-Rekursion über
+die Durchläufe}:
+\begin{kernbox}[ILC-Konvergenz (lifted)]
+\begin{equation}
+\mathbf{e}_{k+1}=\mathbf{Q}\bigl(\mathbf{I}-\mathbf{P}\mathbf{L}\bigr)\mathbf{e}_k
++(\mathbf{I}-\mathbf{Q})\,\mathbf{d}.
+\label{eq:ilcrec}
+\end{equation}
+\textbf{Monotone Konvergenz} (in der 2-Norm) genau dann, wenn
+\begin{equation}
+\bigl\|\mathbf{Q}(\mathbf{I}-\mathbf{P}\mathbf{L})\bigr\|_2<1,
+\label{eq:ilcconv}
+\end{equation}
+und der \textbf{asymptotische Fehler} ist
+\begin{equation}
+\mathbf{e}_\infty=\bigl[\mathbf{I}-\mathbf{Q}(\mathbf{I}-\mathbf{P}\mathbf{L})\bigr]^{-1}(\mathbf{I}-\mathbf{Q})\,\mathbf{d}.
+\label{eq:ilcinf}
+\end{equation}
+Für $\mathbf{Q}=\mathbf{I}$ folgt $\mathbf{e}_\infty=\mathbf{0}$ (perfekte
+Unterdrückung) --- sofern \eqref{eq:ilcconv} erfüllbar bleibt.
+\end{kernbox}
+
+\subsection{Frequenzbereich (zirkulant, periodische Störung)}
+Für $N$-periodische Störungen sind $\mathbf{P},\mathbf{Q},\mathbf{L}$ zirkulant
+und durch die DFT diagonalisierbar. Mit $\theta=2\pi m/N$ wird
+\eqref{eq:ilcconv} zur punktweisen Bedingung
+\begin{equation}
+\boxed{\;\bigl|Q(e^{j\theta})\,\bigl[1-L(e^{j\theta})P(e^{j\theta})\bigr]\bigr|<1
+\quad\forall\,\theta\in[0,\pi]\;}
+\label{eq:ilcfreq}
+\end{equation}
+und der asymptotische Fehler im Spektrum
+\begin{equation}
+E_\infty(e^{j\theta})=\frac{1-Q(e^{j\theta})}{1-Q(e^{j\theta})\bigl[1-L(e^{j\theta})P(e^{j\theta})\bigr]}\,D(e^{j\theta}).
+\label{eq:ilcEinf}
+\end{equation}
+
+\subsection{Optimaler Lernoperator und die D-Typ-Begründung}
+Der ideale Lernoperator ist die \emph{Strecken-Inverse} $L=P^{-1}$: dann
+$1-LP=0$, Konvergenz in einem Schritt (Deadbeat-ILC). Für die abgetastete
+I-T$_t$-Strecke \eqref{eq:Gz} ist
+\begin{equation}
+P^{-1}(z)=\frac{(z-1)\,z^{d}}{K_\mathrm{s}T_s}.
+\label{eq:Pinv}
+\end{equation}
+$P^{-1}$ enthält \emph{zwei} Bausteine, die das heuristische Gesetz aus Abschn.~\ref{sec:reglerwahl}
+exakt erklären:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+\item den \textbf{Differenzierer} $(z-1)$ --- er invertiert den Integrator
+      (D-Typ-Lernen),
+\item den \textbf{Vorhalt} $z^{d}$ um $d=\Tt/T_s$ Schritte --- er kompensiert
+      die Totzeit (nicht-kausal, im ILC zulässig, weil $\mathbf{e}_k$ des
+      \emph{vorigen} Durchlaufs vollständig vorliegt).
+\end{itemize}
+Praktisch skaliert man die Inverse, $L=\gamma\,P^{-1}$, womit $1-LP=1-\gamma$ und
+nach \eqref{eq:ilcfreq}
+\begin{equation}
+\boxed{\,0<\gamma<2\,}\quad(\text{monotone Konvergenz, ideales Modell}).
+\end{equation}
+\textbf{Numerische Verifikation} (Beispiel $T_s=\SI{25}{\milli\second}$, $d=10$,
+$\gamma=0{,}6$, $Q$ = nullphasiger gleitender Mittelwert): die linke Seite von
+\eqref{eq:ilcfreq} erreicht über alle Frequenzen maximal $0{,}40<1$; der
+Restfehlerfaktor aus \eqref{eq:ilcEinf} bleibt $\le1{,}13$. Der gemessene
+Konvergenzverlauf ($\SI{75}{\micro\meter}\!\to\!\SI{7}{\micro\meter}$,
+Abb.~\ref{fig:sim-ilc}) bestätigt die Theorie.
+
+\subsection{Q-Filter, Robustheit und Leck-Term}
+Der Q-Filter erkauft Robustheit gegen Restfehler~\cite{longman2000}. Mit multiplikativer
+Streckenunbestimmtheit $|\Delta(e^{j\theta})|\le W(\theta)$ lautet die
+hinreichende robuste Konvergenzbedingung
+\begin{equation}
+|Q|\bigl(|1-LP|+|LP|\,W\bigr)<1\quad\forall\theta .
+\end{equation}
+Daraus die Entwurfsregel: $Q\!\to\!1$ im Frequenzband mit vertrauenswürdigem
+Modell (dort $e_\infty\!\to\!0$), $Q\!\to\!0$ oberhalb der Grenzfrequenz
+$\theta_c$ (dort kein Lernen, kein Aufschaukeln). \textbf{Wichtig:} $Q$ muss
+\emph{nullphasig} sein (Vorwärts-Rückwärts-Filterung), sonst zerstört die
+Q-Phase die Bedingung \eqref{eq:ilcfreq}. Optional ein \emph{Leck-Term}
+(Vergessensfaktor) $\sigma\in(0,1)$:
+$\mathbf{u}_{k+1}=(1-\sigma)\,\mathbf{Q}(\mathbf{u}_k+\mathbf{L}\mathbf{e}_k)$ ---
+er begrenzt $\|\mathbf{u}_k\|$ und damit Drift bei nicht exakt wiederholbarer
+Störung, um den Preis eines kleinen bleibenden Fehlers.
+
+\subsection{Norm-optimale ILC (NOILC)}
+Statt $L$ heuristisch zu wählen, minimiert NOILC~\cite{amann1996} je Durchlauf
+\begin{equation}
+J_{k+1}=\mathbf{e}_{k+1}^{\!\top}\mathbf{W}_e\,\mathbf{e}_{k+1}
++\Delta\mathbf{u}_{k+1}^{\!\top}\mathbf{W}_u\,\Delta\mathbf{u}_{k+1},
+\quad \Delta\mathbf{u}_{k+1}=\mathbf{u}_{k+1}-\mathbf{u}_k,
+\end{equation}
+mit der geschlossenen Lösung (optimaler, phasenrichtiger Lernoperator)
+\begin{equation}
+\boxed{\;\mathbf{u}_{k+1}=\mathbf{u}_k+\bigl(\mathbf{P}^{\!\top}\mathbf{W}_e\mathbf{P}+\mathbf{W}_u\bigr)^{-1}\mathbf{P}^{\!\top}\mathbf{W}_e\,\mathbf{e}_k\;}.
+\label{eq:noilc}
+\end{equation}
+$\mathbf{W}_u$ übernimmt die Rolle des Q-Filters (Regularisierung); NOILC ist die
+optimale, modellbasierte Variante des D-Typ-Gesetzes.
+
+\subsection{Äquivalenz zur Repetitive Control}
+Läuft die ILC nicht durchlaufweise, sondern kontinuierlich mit, entsteht durch
+Einbau des internen Modells periodischer Signale
+\begin{equation}
+G_\mathrm{rc}(z)=\frac{Q(z)\,z^{-N}}{1-Q(z)\,z^{-N}}
+\end{equation}
+in den Regelkreis die \textbf{Repetitive Control}. Nach dem inneren
+Modellprinzip erzeugt der Pol bei $z^{N}=1$ (also bei allen Vielfachen von
+$f_\mathrm{rev}$) unendliche Schleifenverstärkung --- exakte Unterdrückung der
+zylindersynchronen Störung und ihrer Harmonischen~\cite{repc2019}.
+
+\subsection{Implementierungsalgorithmus (winkelindiziert)}
+Damit das gelernte Profil drehzahlinvariant bleibt, wird über den
+\emph{Zylinderwinkel} statt über die Zeit indiziert (encoder-/markensynchron;
+„spatial/terminal`` ILC~\cite{wang2023stilc}). Speicherlänge $N=N_\mathrm{rev}$
+(Punkte je Umlauf), Vorhalt $m=\operatorname{round}(\Tt/T_s)$.
+
+\begin{tcolorbox}[colback=white,colframe=primary,boxrule=0.8pt,arc=2pt,
+  fonttitle=\bfseries\color{white},coltitle=white,
+  attach boxed title to top left={yshift=-2.5mm,xshift=4mm},
+  boxed title style={colback=primary,arc=1pt},title={Algorithmus: winkelindizierte ILC}]
+\ttfamily\small
+Init: u\_ff[j] = 0  für j = 0..N-1\\
+für jeden Umlauf k:\\
+\hspace*{2em}für jeden Winkelschritt j = 0..N-1:\\
+\hspace*{4em}u[j] = u\_fb[j] (PI+Smith)  +  u\_ff[j]\\
+\hspace*{4em}stelle u[j], miss e[j]\\
+\hspace*{2em}// Batch-Update am Umlaufende (zyklische Indizes):\\
+\hspace*{2em}für j = 0..N-1:\\
+\hspace*{4em}de = ( e[(j+m+1) mod N] - e[(j+m) mod N] ) / T\_s\\
+\hspace*{4em}u\_tmp[j] = u\_ff[j] - gamma * de\\
+\hspace*{2em}u\_ff = Q\_zerophase( u\_tmp )          // nullphasig glätten\\
+\hspace*{2em}u\_ff = (1 - sigma) * u\_ff             // optionaler Leck-Term
+\end{tcolorbox}
+
+\begin{merkbox}[Implementierungs-Checkliste]
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+\item \textbf{Indizierung} über Encoder-Winkel, nicht über die Zeit
+      ($\Rightarrow$ drehzahlinvariant, $m$ konstant).
+\item \textbf{Vorhalt} $m=\Tt/T_s$ und \textbf{Differenz} $(z\!-\!1)$ = diskrete
+      Strecken-Inverse $P^{-1}$.
+\item \textbf{$Q$ nullphasig} (Vorwärts-Rückwärts), Grenzfrequenz unter der
+      Modellunsicherheit.
+\item \textbf{$0<\gamma<2$}, konservativ $\gamma\!\approx\!0{,}5\dots0{,}7$.
+\item \textbf{Feedback bleibt aktiv} (PI+Smith): es fängt nicht-periodische
+      Störungen, die ILC die wiederkehrenden.
+\item \textbf{Stellgrenzen/Leck-Term} gegen Drift bei unvollständiger
+      Wiederholbarkeit.
+\end{enumerate}
+\end{merkbox}
+
+% ============================ 14 2-DOF ============================
+\section{Zwei-Freiheitsgrade-Struktur: Soll-Trajektorie und Feedback}\label{sec:2dof}
+
+Die bisherigen Abschnitte behandeln \emph{Störunterdrückung}. Ein häufiger
+zweiter Fall ist die gezielte \emph{Korrektur eines bekannten, gemessenen
+Offsets} --- etwa $\SI{50}{\micro\meter}$ nach einem Bahnsplice, bei Jobstart
+oder nach einer Sollwertänderung. Dieser deterministische Anteil sollte
+\textbf{nicht} dem Störregler überlassen werden, sondern als geplante
+Soll-Trajektorie vorgesteuert werden. Das führt auf eine
+\textbf{2-Freiheitsgrade-Struktur (2-DOF)}: Vorsteuerung für die Führung,
+Feedback für die Störung.
+
+\subsection{Stellgrößenaufteilung}
+Auf jeder entkoppelten Schleife \eqref{eq:decouple}, $\dot e_i=v_i(t-\Tt)+d_i$,
+wird die Stellgröße additiv zerlegt:
+\begin{equation}
+v_i(t) \;=\; \underbrace{v_{\mathrm{ff},i}(t)}_{\text{Vorsteuerung}}
+\;+\; \underbrace{v_{\mathrm{fb},i}(t)}_{\text{PI-Feedback}} .
+\label{eq:2dof_split}
+\end{equation}
+Die Korrektur wird als \emph{Soll-Trajektorie} $r_i(t)$ für den Registerfehler
+vorgegeben: ein glatter Übergang vom aktuellen Offset $e_i(t_0)$ auf $0$. Das
+Feedback wirkt auf dem \textbf{Trackingfehler} $r_i-e_i$, \emph{nicht} auf dem
+rohen $e_i$:
+\begin{equation}
+v_{\mathrm{fb},i}(t)=K_p\bigl(r_i-e_i\bigr)+\frac{K_p}{T_i}\!\int_0^t\!\bigl(r_i-e_i\bigr)\mathrm{d}\tau .
+\label{eq:2dof_fb}
+\end{equation}
+
+\subsection{Exakte Vorsteuerung durch Streckeninversion}
+Die Strecke vom Stelleingang zum Fehler ist der Integrator mit Totzeit,
+$\frac{1}{s}e^{-\Tt s}$. Ihre Inverse ist der \emph{Differenzierer mit Vorhalt}
+$s\,e^{+\Tt s}$. Im Zeitbereich heißt das: Soll-\emph{Geschwindigkeit} $=$
+Ableitung der Soll-\emph{Lage}, um die Totzeit vorgehalten:
+\begin{kernbox}[Exakte Vorsteuergröße]
+\begin{equation}
+\boxed{\;v_{\mathrm{ff},i}(t)=\dot r_i\bigl(t+\Tt\bigr)\;}
+\label{eq:2dof_ff}
+\end{equation}
+Der Vorhalt $+\Tt$ ist zulässig (nicht-kausal, aber unkritisch), weil die
+Trajektorie \emph{geplant} ist: $\dot r_i$ ist für alle zukünftigen Zeiten
+bekannt.
+\end{kernbox}
+
+\subsection{Warum die Trennung exakt funktioniert}
+Setzt man \eqref{eq:2dof_split}--\eqref{eq:2dof_ff} in die Streckengleichung ein
+und definiert den Trackingfehler $\tilde e_i=e_i-r_i$, so folgt mit
+$v_{\mathrm{ff},i}(t-\Tt)=\dot r_i(t)$:
+\begin{align}
+\dot e_i &= v_{\mathrm{ff},i}(t-\Tt)+v_{\mathrm{fb},i}(t-\Tt)+d_i
+         = \dot r_i(t)+v_{\mathrm{fb},i}(t-\Tt)+d_i,\\[2pt]
+\Longrightarrow\quad
+\dot{\tilde e}_i &= \dot e_i-\dot r_i = v_{\mathrm{fb},i}(t-\Tt)+d_i .
+\label{eq:2dof_track}
+\end{align}
+\begin{merkbox}[Kernaussage der 2-DOF-Trennung]
+Die Vorsteuerung fällt aus der Trackingfehler-Dynamik \eqref{eq:2dof_track}
+\textbf{exakt heraus}. Der PI „sieht`` nur noch die Störung $d_i$ --- also genau
+das Problem, für das er ausgelegt wurde (Abschn.~\ref{sec:piexakt}). Die Korrektur des
+50-µm-Offsets übernimmt vollständig die Vorsteuerung. Führung und
+Störunterdrückung sind damit \emph{vollständig entkoppelte} Entwurfsaufgaben.
+\end{merkbox}
+
+\subsection{Beispiel-Trajektorie (ruck\-begrenzt)}
+Ein glatter Kosinus-Übergang (Hann-Profil) von $e_0$ auf $0$ über die Dauer
+$T_\mathrm{m}$ vermeidet Sprünge in Lage \emph{und} Geschwindigkeit:
+\begin{align}
+r(t)&=\frac{e_0}{2}\Bigl[1+\cos\!\Bigl(\pi\tfrac{t-t_0}{T_\mathrm{m}}\Bigr)\Bigr],
+& t&\in[t_0,\,t_0+T_\mathrm{m}],\\
+\dot r(t)&=-\frac{\pi e_0}{2T_\mathrm{m}}\sin\!\Bigl(\pi\tfrac{t-t_0}{T_\mathrm{m}}\Bigr)
+\;\;\Rightarrow\;\; \dot r_{\max}=\frac{\pi e_0}{2T_\mathrm{m}} .
+\label{eq:2dof_traj}
+\end{align}
+Die maximale Korrekturgeschwindigkeit $\dot r_{\max}$ ist die eigentliche
+Entwurfsgröße --- und sie wird \emph{nicht} von der Regelbandbreite, sondern von
+der \textbf{Bahnmechanik} begrenzt.
+
+\subsection{Die mechanische Schranke: Korrektur erzeugt Zug}
+Eine Registerkorrektur ist eine \emph{relative Geschwindigkeit} und damit eine
+Dehnungs- und Zugänderung. Aus dem Hookeschen Bahnmodell (Abschn.~3,
+$\varepsilon\approx T/EA$) und $\dot\varepsilon=\Delta v/L$ folgt für den durch
+die Korrektur induzierten Zugtransienten näherungsweise
+\begin{equation}
+\Delta T(t)\;\approx\;\frac{EA}{L}\!\int \dot r(\tau)\,\mathrm{d}\tau\Big|_{\text{Span}}
+\quad\text{bzw. spitzenwertig}\quad
+\Delta T_{\max}\sim \frac{EA}{v}\,\dot r_{\max}.
+\label{eq:2dof_tension}
+\end{equation}
+\begin{kernbox}[Dimensionierung der Korrekturdauer]
+Aus der zulässigen Zugschwankung $\Delta T_{\mathrm{zul}}$ ergibt sich die
+\emph{minimale} Korrekturdauer
+\begin{equation}
+T_{\mathrm{m,min}} \;=\; \frac{\pi e_0}{2\,\dot r_{\max,\mathrm{zul}}}
+\;=\; \frac{\pi e_0\,EA}{2\,v\,\Delta T_{\mathrm{zul}}} .
+\label{eq:2dof_Tmin}
+\end{equation}
+Schnellere Korrektur $\Rightarrow$ höhere Zugspitze. „Wie schnell darf ich die
+50 µm ziehen?{}`` ist damit eine \emph{Werkstoff-}, keine Reglerfrage.
+\end{kernbox}
+
+\subsection{Aufschaltung über das Entkopplungsnetzwerk}
+Da die Korrektur auf Werk $i$ über die Kaskade das Folgewerk stören würde
+(Faktor $-\kappa$, Gl.~\ref{eq:cascade}), wird die \emph{Trajektorienschar}
+$\mathbf r=[r_1,r_2,r_3]^{\!\top}$ konsequent im entkoppelten $\mathbf v$-Raum
+aufgeschaltet und über $\mathbf B^{-1}$ (Gl.~\ref{eq:decouple}) auf die realen
+Antriebe verteilt:
+\begin{equation}
+\boxed{\;\mathbf u(t)=\mathbf B^{-1}\Bigl[\dot{\mathbf r}(t+\Tt)+\mathbf v_{\mathrm{fb}}(t)\Bigr]\;},
+\qquad
+\mathbf B^{-1}=\begin{bmatrix}1&0&0\\ \kappa&1&0\\ \kappa^2&\kappa&1\end{bmatrix}.
+\label{eq:2dof_decouple}
+\end{equation}
+So bleibt jede Korrektur lokal: Der Decoupler kompensiert die stromabwärtige
+Kopplung vor, sodass die Trajektorie auf Werk $i$ die Register $e_{i+1},e_{i+2}$
+nicht anstößt. \textbf{Wichtig:} Gerade Trajektorienzüge sind \emph{langsam}
+gegen $\Tt$ --- hier muss die dynamische Variante $\mathbf D(s)$
+\eqref{eq:Ddyn} verwendet werden ($\kappa\to W(s)$, $\kappa^2\to W^2(s)$);
+das statische $\mathbf B^{-1}$ würde das Folgefeld mit umgekehrtem Vorzeichen
+stören (Abb.~\ref{fig:decoupler}).
+
+\subsection{Simulationsbeleg}
+Abb.~\ref{fig:2dof} zeigt eine $\SI{50}{\micro\meter}$-Korrektur über
+$T_\mathrm{m}=\SI{1}{\second}$, gefolgt von einer separaten Zug-Sprungstörung bei
+$t=\SI{4}{\second}$. Die korrekte 2-DOF-Variante (B) folgt der geplanten
+Trajektorie mit einem maximalen Trackingfehler von \textbf{0{,}04 µm} --- der
+PI-Anteil bleibt während der Bewegung praktisch null (unteres Diagramm) und
+greift erst bei der Störung ein.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_2dof.pdf}
+\caption{2-DOF-Korrektur eines 50-µm-Offsets. \textbf{(B)} korrekt: $e$ folgt
+$r(t)$ (Trackingfehler $\le\SI{0.04}{\micro\meter}$), der PI ist für die
+Zug-Störung bei $t=\SI{4}{\second}$ reserviert. \textbf{(A)} nur PI: koppelt
+Offset-Korrektur und Störverhalten. \textbf{(C)} Fehlbedienung --- Vorsteuerung
+aufgeschaltet, aber PI auf rohem $e$: Vorsteuerung und Integrator korrigieren
+\emph{beide} und überschießen auf $-\SI{40}{\micro\meter}$. Unten: während der
+Korrektur wirkt nur $v_{\mathrm{ff}}$, bei der Störung nur $v_{\mathrm{fb}}$.}
+\label{fig:2dof}
+\end{figure}
+
+\begin{merkbox}[Die häufigste Fehlbedienung]
+Schaltet man die Vorsteuerung auf, lässt den PI aber auf dem \emph{rohen} Fehler
+$e$ (statt $r-e$) arbeiten, korrigieren \textbf{beide} denselben Offset --- es
+kommt zur Überkompensation (Kurve C). Der PI muss zwingend den
+\emph{Trackingfehler} $r-e$ sehen \eqref{eq:2dof_fb}.
+\end{merkbox}
+
+\subsection{Einordnung: drei Mechanismen, drei Störklassen}
+Die 2-DOF-Struktur vervollständigt das Regelungskonzept zu einer klaren
+Arbeitsteilung:
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Mechanismus} & \textbf{Störklasse} & \textbf{Wirkprinzip}\\
+\midrule
+Soll-Trajektorie (FF) & deterministisch / einmalig & geplante Vorsteuerung $\dot r(t+\Tt)$\\
+                      & (Splice, Jobstart, Sollwert) & über $\mathbf B^{-1}$\\
+PI (+ Smith)          & stochastisch / aperiodisch & Feedback auf $r-e$\\
+                      & (Zug, Geschwindigkeit) & \\
+ILC / Repetitive C.   & periodisch / zylindersynchron & lernende Vorsteuerung\\
+                      & (Exzentrizität) & (Abschn.~\ref{sec:ilc})\\
+\bottomrule
+\end{tabular}
+\caption{Komplementäre Wirkprinzipien nach Störcharakter.}
+\label{tab:three}
+\end{table}
+
+\noindent Alle drei überlagern sich additiv auf der Stellgröße und stören
+einander nicht: Die Vorsteuerung trägt nur während geplanter Bewegungen bei, die
+ILC nur bei der Umlauffrequenz, der PI im verbleibenden Band. Die Gesamtstellgröße
+je Antrieb lautet damit
+\begin{equation}
+\mathbf u=\mathbf B^{-1}\Bigl[\underbrace{\dot{\mathbf r}(t+\Tt)}_{\text{2-DOF-FF}}
++\underbrace{\mathbf v_{\mathrm{fb}}(t)}_{\text{PI/Smith}}
++\underbrace{\mathbf u_{\mathrm{ff}}^{\mathrm{ILC}}(\theta)}_{\text{periodisch}}\Bigr].
+\label{eq:2dof_total}
+\end{equation}
+
+% ============================ 15 KALMAN ============================
+\section{Zustandsschätzung: Kalman-Filter und Störbeobachter}\label{sec:kalman}
+
+Der Markensensor liefert den Registerfehler nur \emph{intermittierend} --- eine
+Marke je Rapport, also im Takt $T_\mathrm{rev}=\pi D/v$, und transportbedingt um
+die Totzeit $\Tt=L/v$ verzögert. Zwischen zwei Marken ist der Kreis „blind`` und
+arbeitet de facto mit Halteglied (ZOH), was zusätzliche Phase
+$\approx\omega\,T_\mathrm{rev}/2$ kostet. Ziel dieses Abschnitts: dem Regler
+einen \textbf{zeitkontinuierlichen} Schätzwert $\hat e(t)$ bereitzustellen, der
+nur an den (transportverzögerten) Messstellen korrigiert wird.
+
+\subsection{Augmentiertes Zustandsmodell}
+Der Registerfehler wird um die Störung $d$ als Zustand erweitert (hier als
+Random-Walk modelliert; alternativ als harmonischer Oszillator bei
+$f_\mathrm{rev}$, s.\,u.):
+\begin{equation}
+\frac{\mathrm{d}}{\mathrm{d}t}\!\begin{bmatrix}e\\ d\end{bmatrix}
+=\underbrace{\begin{bmatrix}0&1\\0&0\end{bmatrix}}_{\mathbf F}\!\begin{bmatrix}e\\ d\end{bmatrix}
++\underbrace{\begin{bmatrix}K_\mathrm{s}\\0\end{bmatrix}}_{\mathbf G}u(t-\Tt)
++\mathbf w(t),
+\qquad \mathbf w\sim\mathcal N(\mathbf 0,\mathbf Q_c).
+\label{eq:kf_model}
+\end{equation}
+Die Messung ist die ankommende Marke; sie trägt den Fehler von \emph{vor} einer
+Totzeit (der Aufdruck entstand am Oberlauf):
+\begin{equation}
+z_k = e(t_k-\Tt) + v_k,\qquad v_k\sim\mathcal N(0,R),\quad R=\sigma_\mathrm{Marke}^2 .
+\label{eq:kf_meas}
+\end{equation}
+
+\subsection{Intermittierender Kalman-Filter (Prädiktion + getaktete Korrektur)}
+Der Filter läuft in zwei Modi. \textbf{Zwischen} den Marken reine
+\emph{zeitkontinuierliche Prädiktion} (mit dem bekannten Stelleingang $u$):
+\begin{align}
+\dot{\hat{\mathbf x}}(t) &= \mathbf F\,\hat{\mathbf x}(t)+\mathbf G\,u(t-\Tt), \label{eq:kf_pred_x}\\
+\dot{\mathbf P}(t) &= \mathbf F\mathbf P+\mathbf P\mathbf F^{\!\top}+\mathbf Q_c. \label{eq:kf_pred_P}
+\end{align}
+\textbf{An} jeder Messstelle $t_k$ (im Takt $T_\mathrm{rev}$) eine diskrete
+Korrektur. Da $z_k$ den \emph{verzögerten} Zustand misst, wird gegen den
+gepufferten Schätzwert $\hat e(t_k-\Tt)$ innoviert (Smith-artiger Puffer):
+\begin{kernbox}[Korrekturschritt an der Marke]
+\begin{align}
+\mathbf K_k &= \mathbf P\,\mathbf H^{\!\top}\bigl(\mathbf H\mathbf P\mathbf H^{\!\top}+R\bigr)^{-1},
+\qquad \mathbf H=[\,1\;\;0\,],\\
+\hat{\mathbf x}^+ &= \hat{\mathbf x}^- + \mathbf K_k\bigl(z_k-\hat e(t_k-\Tt)\bigr),\\
+\mathbf P^+ &= (\mathbf I-\mathbf K_k\mathbf H)\,\mathbf P^- .
+\end{align}
+\end{kernbox}
+Zwischen den Marken liefert \eqref{eq:kf_pred_x} ein \emph{kontinuierliches}
+$\hat e(t)$, das dem Regler (PI/Smith) anstelle der gehaltenen Marke zugeführt
+wird. $\mathbf P(t)$ wächst während der Prädiktion (Unsicherheit steigt) und
+springt an jeder Marke zurück --- ein „Sägezahn`` im Vertrauensmaß, getaktet mit
+$T_\mathrm{rev}$.
+
+\subsection{Beziehung zum Smith-Prädiktor}
+Der Smith-Prädiktor ist ein \emph{deterministischer} Totzeitkompensator; der
+Kalman-Filter, der den verzögerungsfreien Zustand propagiert und die
+Transportverzögerung als Puffer mitführt, ist dessen
+\textbf{stochastisch-optimale Verallgemeinerung}. Er vereint Totzeitüberbrückung,
+Rauschfilterung und (bei augmentiertem Zustand) Störschätzung in einem Block.
+Nach dem \textbf{Separationsprinzip} werden Regler \eqref{eq:pidesign} und
+Schätzer unabhängig entworfen und anschließend zusammengeschaltet. Die geschätzte
+Störung $\hat d$ kann zusätzlich \emph{vorgesteuert} werden
+($u_\mathrm{ff}=-\hat d/K_\mathrm{s}$) --- ein Störbeobachter (DOB) im Sinne der
+disturbance-accommodating control~\cite{kalman1960,johnson1971}.
+
+\subsection{Simulationsbeleg: kontinuierliche Schätzung}
+Abb.~\ref{fig:kalman} stellt beide Signalaufbereitungen gegenüber (identischer
+PI, isolierter Effekt). Ohne Filter sieht der Regler die grobe Treppe der
+gehaltenen Marke; mit Kalman-Filter eine glatte, kontinuierliche Schätzung, die
+nur an den Marken nachgeführt wird.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_kalman.pdf}
+\caption{\textbf{Oben:} ohne Filter --- der Regler-Eingang ist die im Takt
+$T_\mathrm{rev}$ gehaltene Marke (Treppe). \textbf{Unten:} mit Kalman-Filter ---
+zeitkontinuierliche Schätzung $\hat e(t)$ aus \eqref{eq:kf_pred_x}, Korrektur nur
+an den Marken (Punkte), die transportbedingt um $\Tt=L/v$ verzögert eintreffen.}
+\label{fig:kalman}
+\end{figure}
+
+\subsection{Wirkung auf die Regelgüte --- und ihre Grenzen}
+Mit kontinuierlichem, rauschgefiltertem $\hat e$ entfällt die ZOH-Phase, der PI
+darf höher verstärkt werden, und die Ausgangsvarianz sinkt. Im Beispiel
+(Markenrauschen $\sigma_\mathrm{Marke}=\SI{8}{\micro\meter}$, realistischer
+Zug-Random-Walk) sinkt der Regelfehler um knapp die Hälfte:
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& ZOH (gehaltene Marke) & Kalman-Filter & Reduktion\\
+\midrule
+RMS Registerfehler $e$ ($t>\SI{2}{\second}$) & \SI{65}{\micro\meter} & \SI{35}{\micro\meter} & $\approx47\%$\\
+RMS Schätzfehler $\hat e-e$ & --- & \SI{18}{\micro\meter} & ($\sigma_\mathrm{Marke}=8$)\\
+\bottomrule
+\end{tabular}
+\caption{Regelgüte mit/ohne Kalman-Filter (höher verstärkter PI dank entfallener ZOH-Phase); numerisch.}
+\label{tab:kalman}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{fig_kalman2.pdf}
+\caption{\textbf{Links:} Regelgüte --- RMS um knapp die Hälfte reduziert. \textbf{Rechts:} der
+augmentierte Zustand schätzt die \emph{langsame} Zugdrift; die
+\emph{zylindersynchrone} Komponente bei $f_\mathrm{rev}$ wird vom
+markengetakteten Filter \emph{nicht} erfasst (Aliasing: Stör- und Abtastfrequenz
+fallen zusammen) --- dafür bleibt die ILC zuständig.}
+\label{fig:kalman2}
+\end{figure}
+
+\begin{merkbox}[Was der Kalman-Filter leistet --- und was nicht]
+\textbf{Gewinn:} (i) kontinuierliches $\hat e$ trotz getakteter, verzögerter
+Marke; (ii) Glättung des Markenrauschens; (iii) Schätzung \emph{langsamer}
+Störungen (Zug, Drift) zur Vorsteuerung; (iv) Sensorfusion (langsame, genaue
+Marke $+$ schnelle, indirekte Antriebssignale wie Encoderlage oder
+Drehmoment-Softsensor). \textbf{Keine Wirkung:} die fundamentale Totzeitgrenze
+$\omega_c\lesssim0{,}5/\Tt$ \eqref{eq:pmlimit} und der Erstausschlag $d\cdot\Tt$
+bleiben --- ein Filter erzeugt keine Information, die physikalisch noch an keinem
+Sensor angekommen ist. Die \emph{periodische} Störung über der Bandbreite
+erfordert weiterhin ILC/Repetitive Control (Abschn.~\ref{sec:ilc}).
+\end{merkbox}
+
+\begin{merkbox}[Praxishinweis: zyklische Störung phasenrichtig schätzen]
+Soll der Filter \emph{auch} die Exzentrizität erfassen, wird der
+Random-Walk-Störzustand durch ein \textbf{harmonisches Modell} bei
+$\omega_\mathrm{rev}$ ersetzt: $\ddot d=-\omega_\mathrm{rev}^2 d$, mit
+$\omega_\mathrm{rev}$ aus dem Zylinder-Encoder. Dieser Zustand ist
+\emph{winkelindiziert} und bei Drehzahländerung gültig --- die stochastische
+Entsprechung der winkelindizierten ILC.
+\end{merkbox}
+
+\noindent Zur Beobachtbarkeit: Bei $\mathbf A=\mathbf 0$ (Abschn.~\ref{sec:mimo}) ist die
+\emph{deterministische} Beobachtbarkeits-Gram\-sche über kurze Fenster singulär;
+der \emph{stochastische} Kalman-Filter liefert dennoch die beste lineare
+Schätzung. Für den augmentierten Zustand \eqref{eq:kf_model} ist das Paar
+$(\mathbf F,\mathbf H)$ beobachtbar (Random-Walk-Störung plus Messung von $e$),
+sodass $\hat d$ rekonstruierbar bleibt.
+
+% ============================ 18 ZIELARCHITEKTUR ============================
+% ============================ TEIL D ============================
+\section*{\color{primary}\rule{\linewidth}{1pt}\\[4pt]Teil D --- Implementierung und Betrieb}
+\addcontentsline{toc}{section}{Teil D --- Implementierung und Betrieb}
+\vspace{-0.3em}
+\noindent\small\color{gray60}Von der Theorie in die Steuerung: zeitdiskret, längensynchron, Funktionsbausteine, Gesamtarchitektur und Inbetriebnahme.\normalsize\color{black}
+
+\section{Zeitdiskrete Implementierung}
+
+\subsection{Abgetastete Strecke (ZOH)}
+Mit Halteglied 0.~Ordnung und $\Tt=d\,T_s$, $d=\operatorname{round}(\Tt/T_s)\in\mathbb{N}$:
+\begin{equation}
+G(z)=(1-z^{-1})\,\mathcal{Z}\!\left\{\frac{K_\mathrm{s}}{s^2}\right\}z^{-d}
+=\boxed{\,K_\mathrm{s}T_s\,\frac{z^{-d}}{z-1}\,}.
+\label{eq:Gz}
+\end{equation}
+Die Abtastzeit $T_s$ ist die \emph{Messkadenz} (beim Markensensor ein Wert je
+Rapport, $T_s=T_\mathrm{rev}=\pi D/v$), die Totzeit $\Tt=L/v$ ihre \emph{Latenz}
+--- zwei verschiedene Größen, deren Verhältnis $\Tt/T_\mathrm{rev}=L/(\pi D)$
+geometrisch und drehzahlunabhängig ist. Bei schneller Abtastung
+($T_s\le\Tt/10$) emuliert der Entwurf die kontinuierliche Auslegung; bei
+rapportsynchroner Abtastung ($T_s=T_\mathrm{rev}$, $d\!\approx\!1$) ist der Kreis
+abtastbegrenzt und muss verstimmt werden.
+
+\subsection{Diskreter PI --- Stellungs- und Geschwindigkeitsalgorithmus}
+Mit Rückwärts-Euler-Integration ($\frac{1}{s}\!\to\!\frac{T_s z}{z-1}$) und
+$\varepsilon_k=r_k-e_k$:
+\begin{equation}
+C(z)=K_p\!\left(1+\frac{T_s}{T_i}\frac{z}{z-1}\right)
+=K_p\,\frac{(T_i+T_s)z-T_i}{T_i\,(z-1)}.
+\end{equation}
+Implementiert wird der \textbf{Geschwindigkeitsalgorithmus} (inhärente
+Anti-Windup-Eigenschaft, stoßfreies Umschalten):
+\begin{equation}
+\boxed{\;\Delta u_k=K_p\Bigl[(\varepsilon_k-\varepsilon_{k-1})+\frac{T_s}{T_i}\varepsilon_k\Bigr],
+\qquad u_k=u_{k-1}+\Delta u_k\;}
+\label{eq:velpi}
+\end{equation}
+(Alternativ Tustin: $\frac{1}{s}\!\to\!\frac{T_s}{2}\frac{z+1}{z-1}$, für
+größere $T_s$ phasentreuer.)
+
+\subsection{Stabilitätsgrenze (rapportsynchron, $d=1$)}
+Diskrete Strecke $G(z)=\frac{K_\mathrm{s}T_s}{z(z-1)}$, P-Regelung:
+charakteristisches Polynom $z^2-z+K_pK_\mathrm{s}T_s=0$. Das Jury-Kriterium
+liefert exakt
+\begin{equation}
+0<K_pK_\mathrm{s}T_s<1 .
+\label{eq:jury}
+\end{equation}
+Ist die reale Totzeit kürzer als ein Abtastschritt ($\Tt<T_s$, also $d<1$),
+liegt die Grenze etwas höher (für das Beispiel numerisch
+$K_pK_\mathrm{s}T_s\!\approx\!1{,}7$); für ausreichende Dämpfung und mit
+I-Anteil bleibt man deutlich darunter ($K_pK_\mathrm{s}T_s\!\approx\!0{,}3\dots0{,}5$).
+
+\subsection{Diskreter Smith-Prädiktor und Anti-Windup}\label{sec:aw}
+Modell-Integrator und prädizierter Fehler (Speicher: $d$ zurückliegende $u$):
+\begin{align}
+\hat y_k &= \hat y_{k-1}+K_\mathrm{s}T_s\,u_{k-1},\\
+\hat\varepsilon_k &= -e_k-\bigl(\hat y_k-\hat y_{k-d}\bigr),\\
+\Delta u_k &= K_p\bigl[(\hat\varepsilon_k-\hat\varepsilon_{k-1})\bigr]
+              -\frac{K_pT_s}{T_i}\,e_k \quad(\text{I-Anteil auf echtem }e_k).
+\end{align}
+Anti-Windup bei Stellgrößensättigung $u_k\!\in\![u_\mathrm{min},u_\mathrm{max}]$
+durch Rückrechnung (back-calculation) mit Zeitkonstante $T_t^{aw}$ oder
+bedingtes Integrieren (Integration nur, solange $u$ nicht in der Begrenzung).
+
+% ============================ 13 ILC ============================
+% ============================ 12b LAENGENBEREICH ============================
+\section{Drehzahlführung: Längenbereich, Draw und Rampen}\label{sec:laenge}
+
+Alle bisherigen Auslegungen setzen eine \emph{konstante} Bahngeschwindigkeit
+voraus. In der Produktion ist $v$ aber eine Betriebsgröße: Hochlauf, Abbremsen
+auf Klebestellen, Geschwindigkeitswechsel zwischen Jobs. Dieser Abschnitt
+behandelt die Frage, die über Weltklasse-Regelgüte entscheidet: \emph{wie macht
+man die Registerregelung von $v$ unabhängig --- exakt, nicht nur näherungsweise?}
+
+\subsection{Das Problem: die Totzeit ist zeitvariant}
+Mit $\Tt=L/v(t)$ ändert sich die Totzeit mit jeder Drehzahländerung --- während
+einer Rampe sogar \emph{innerhalb} eines einzelnen Transports. Ein im
+Zeitbereich implementierter Smith-Prädiktor (Ringpuffer fester Länge in
+Millisekunden) prädiziert dann systematisch falsch; die Robustheitsbedingung
+\eqref{eq:smith_robust} mit $\ell_m\approx|\omega\delta|$ erzwingt
+konservatives Tuning. Auch der PI allein ist betroffen: die Auslegung
+\eqref{eq:pidesign} hängt über $\omega_c\propto1/\Tt$ direkt an $v$.
+
+\subsection{Die Längenkoordinate: aus Totzeit wird exakte Strecke}
+Der Schlüssel ist ein Koordinatenwechsel von der Zeit $t$ auf den
+\emph{Bahnweg}
+\begin{equation}
+\xi(t)=\int_0^t v(\tau)\,\mathrm d\tau
+\qquad(\text{messbar als Encoder-Inkremente der Leitachse}).
+\label{eq:xidef}
+\end{equation}
+Ein Materialpunkt, der am Nip in das Feld eintritt, verlässt es am Sensor,
+sobald die Bahn um genau $L$ weitergelaufen ist --- \emph{unabhängig davon, mit
+welchem Geschwindigkeitsprofil das geschah}. Im Längenbereich ist die Totzeit
+deshalb keine Zeit, sondern eine \textbf{exakte Konstante}: die Strecke $L$.
+
+\begin{kernbox}[Exaktheit auch bei Rampen]
+Die Transformation $t\to\xi$ ist keine Näherung. Der Verzögerungsoperator
+„um $L$ Bahnweg`` ist für \emph{beliebige} Geschwindigkeitsprofile exakt ---
+auch mitten in einer Beschleunigungsrampe. Alles, was an der Totzeit hängt
+(Smith-Puffer, ILC-Vorhalt, Kalman-Prädiktionshorizont), gehört deshalb
+längen- statt zeitindiziert implementiert. Die rapportgetaktete Abtastung tut
+dies bereits auf der Messseite: $d=L/L_\mathrm{R}$ ist rein geometrisch
+\eqref{eq:basis_ratio}.
+\end{kernbox}
+
+\subsection{Draw statt \texorpdfstring{$\Delta v$}{Delta v}: die geschwindigkeitsinvariante Strecke}
+Die akkumulierte Registerkorrektur ist das Zeitintegral der Relativgeschwindigkeit,
+$\int\Delta v\,\mathrm dt=\int (\Delta v/v)\,v\,\mathrm dt=\int r\,\mathrm d\xi$;
+eine am Nip bei Bahnweg $\xi'$ aufgebrachte Korrektur erscheint am Sensor bei
+$\xi'+L$. Im Längenbereich lautet die Strecke daher exakt
+\begin{equation}
+\frac{\mathrm de}{\mathrm d\xi}\;=\;r(\xi-L)\;+\;\delta(\xi),
+\qquad
+r:=\frac{\Delta v}{v}\;\;\text{(\textbf{Draw}, dimensionslos)},\quad
+\delta:=\frac{d}{v}.
+\label{eq:draw}
+\end{equation}
+Wird also nicht der absolute Geschwindigkeitsversatz $\Delta v$ kommandiert,
+sondern der \emph{relative} --- der Draw $r$, in der Servotechnik schlicht der
+Getriebefaktor-Offset der elektronischen Königswelle ---, dann lautet die
+Strecke im Längenbereich
+\begin{equation}
+G(z)\;=\;L_\mathrm{R}\,\frac{z^{-d}}{z-1}
+\qquad(\text{Abtastung je Rapport }L_\mathrm{R},\;d=L/L_\mathrm{R}),
+\label{eq:Gxi}
+\end{equation}
+mit \emph{ausschließlich geometrischen} Parametern. Verstärkung, Totzeit und
+Abtastung sind von $v$ vollständig entkoppelt: \textbf{ein einziger
+Reglerparametersatz gilt für alle Geschwindigkeiten, ohne Gain-Scheduling.}
+Das in \eqref{eq:basis_ratio} erwähnte Nachführen $K_p\propto v$ ist genau die
+Korrektur, die man braucht, wenn man --- unnötigerweise --- bei der
+$\Delta v$-Stellgröße bleibt; beide Sichtweisen sind äquivalent, aber die
+Draw-Formulierung ist strukturell sauberer und rampenfest.
+
+\begin{merkbox}[Implementierung: Längen-FIFO statt Zeitpuffer]
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=2pt]
+\item \textbf{Takt:} Regler rapport- bzw.\ winkelsynchron rechnen
+(Encoder-Interrupt), nicht im festen ms-Task.
+\item \textbf{Smith-Prädiktor:} Stellgrößen-Puffer als Ring über
+Encoder-Inkremente der Länge $L$ (bzw.\ $d$ Rapporte) --- nie über
+Millisekunden.
+\item \textbf{Stellgröße:} Draw $r$ (Ratio-Offset) an den Servo ausgeben; die
+Antriebsebene multipliziert intern mit $v$.
+\item \textbf{ILC/Kalman:} Winkel- bzw.\ längenindizierte Tabellen
+(konsistent mit dem winkelindizierten ILC-Algorithmus, Abschn.~\ref{sec:ilc}).
+\item \textbf{Zeit-Task nur} für innere Servoschleifen und Diagnose.
+\end{itemize}
+\end{merkbox}
+
+\subsection{Rampenkompensation (Beschleunigungs-Feedforward)}
+Auch mit Längen-Implementierung bleibt während einer Rampe $a=\dot v$ ein
+systematischer Resteffekt: die Zugregelkreise und Antriebs-Vorsteuerungen sind
+nicht perfekt, sodass sich ein beschleunigungsproportionaler Zugfehler
+$\tilde T\approx c_T\,a$ einstellt, der über $e=(L/EA)\,\tilde T$ als
+reproduzierbare Registerdrift erscheint. Da die Ursache \emph{messbar und
+vorhersehbar} ist, gehört sie vorgesteuert, nicht ausgeregelt:
+\begin{equation}
+u_\mathrm{ff}^{(a)}(t)\;=\;k_a\,\dot v_{\mathrm{line}}^{\mathrm{ref}}(t),
+\qquad
+k_a\;\text{je Druckwerk aus 2--3 Proberampen identifiziert.}
+\label{eq:rampff}
+\end{equation}
+Praktisch trägt man den Registerfehler über $a$ auf (lineare Regression durch
+den Ursprung); hartnäckige, nichtlineare Reste lernt eine \emph{rampenindizierte}
+ILC (Index über das normierte Rampenprofil statt über den Zylinderwinkel).
+Ziel und realistisch erreichbar: Register bleibt \emph{während} der Rampe in
+der Toleranz --- nicht erst danach.
+
+\subsection{Die Zugmessung als Frühindikator: Störgrößenaufschaltung}\label{sec:zugff}
+Die dominante niederfrequente Registerstörung ist die Zugschwankung
+(vgl.\ die Herleitung von $\kappa$ in Abschn.~\ref{sec:sim}): $e_T=(L/EA)\,\tilde T$ liefert den Störbeitrag
+\begin{equation}
+d_T(t)=\frac{L}{EA}\,\dot{\tilde T}(t).
+\label{eq:dT}
+\end{equation}
+Der entscheidende Punkt ist die \emph{Informationsreihenfolge}: Die Lastzelle
+im Feld misst $\tilde T$ kontinuierlich und praktisch verzögerungsfrei ---
+die Druckmarke zeigt dieselbe Störung erst $\Tt$ später und nur im Takt
+$T_\mathrm{R}$. Eine Aufschaltung
+\begin{equation}
+u_\mathrm{ff}^{(T)}(t)\;=\;-\,\frac{L}{EA}\,
+\underbrace{\frac{s}{T_f s+1}}_{\text{DT}_1}\,\tilde T_\mathrm{f}(t),
+\qquad T_f\approx T_\mathrm{R}/4,
+\label{eq:zugff}
+\end{equation}
+(bandbegrenzte Ableitung; Kerbfilter bei $f_\mathrm{rev}$ gegen
+Walzenschlag im Zugsignal) kompensiert die Störung \emph{am Entstehungsort},
+bevor der Markensensor sie überhaupt sehen kann. Die Aufschaltung wird über
+das Entkopplungsnetzwerk injiziert, damit Folgefelder nicht gestört werden
+($\kappa$-Kopplung, Abschn.~\ref{sec:sim})~\cite{brandenburg2003,kang2013}.
+
+\begin{merkbox}[Warum das die wirksamste Einzelmaßnahme ist]
+Feedback ist durch die Totzeit fundamental begrenzt
+(harte Schranke \eqref{eq:pmlimit}, $\omega_c\lesssim0{,}5/\Tt$) --- die
+Zugaufschaltung \emph{umgeht} diese Grenze, weil sie nicht auf die
+Markenmessung wartet. Sie benötigt nur die ohnehin vorhandenen Lastzellen und
+zwei Parameter ($L/EA$, $T_f$). In Kombination: Zug-FF gegen niederfrequente
+Störungen, ILC gegen zylindersynchrone, Smith-PI gegen alles Übrige --- jede
+Störklasse bekommt den Mechanismus, der sie strukturell am besten trifft.
+\end{merkbox}
+
+\subsection{Hochrampen über eine Dekade: 50 auf 500 m/min}\label{sec:hochrampen}
+
+Ein Faktor~10 in der Liniengeschwindigkeit ($v=0{,}83\to\SI{8.33}{\meter\per\second}$)
+ist der Härtetest für jede Registerarchitektur. Die gute Nachricht zuerst,
+dann die fünf Punkte, die \emph{nicht} von selbst mitskalieren.
+
+\paragraph{Was von selbst richtig bleibt.} Die gesamte
+Längenbereich-Auslegung dieses Abschnitts ist drehzahl\emph{invariant}:
+Die Strecke $G(z)=L_\mathrm{R}\,z^{-d}/(z-1)$ \eqref{eq:Gxi} enthält kein
+$v$; das Verhältnis $d=L/L_\mathrm{R}$ \eqref{eq:basis_ratio} ist Geometrie;
+rapportsynchrone Reglerauslegung, Washout-Pol $a=e^{-1/d}$, Smith als
+Längen-FIFO und winkelindizierte ILC gelten bei 50 wie bei 500\,m/min
+\emph{mit denselben Parametern}. Wer dagegen in Zeit ausgelegt hat
+($T_\mathrm{t}$ von \SI{0.6}{\second} auf \SI{0.06}{\second}!), muss über
+die Dekade jeden Regler zehnfach nachführen --- das ist der eigentliche
+Grund für den Längenbereich.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccl@{}}
+\toprule
+\textbf{Größe} ($L=L_\mathrm{R}=\SI{0.5}{\meter}$) &
+\textbf{50\,m/min} & \textbf{500\,m/min} & \textbf{Konsequenz}\\
+\midrule
+Totzeit $\Tt=L/v$ & \SI{0.6}{\second} & \SI{0.06}{\second} &
+Zeitauslegung 10$\times$ falsch; Länge: invariant\\
+Markenrate $=v/L_\mathrm{R}$ & \SI{1.7}{\hertz} & \SI{16.7}{\hertz} &
+Abtastung skaliert mit --- gut\\
+$f_\mathrm{rev}$ & \SI{1.7}{\hertz} & \SI{16.7}{\hertz} &
+kreuzt \emph{feste} Maschinenresonanzen\\
+Zugstrecken-Gain $EA/v$ & 1 & $0{,}1$ & Zug-PI
+\textbf{gain-schedulen} $\propto v$\\
+Jitterfehler $v\cdot\delta t$ ($\delta t{=}\SI{10}{\micro\second}$) &
+\SI{8}{\micro\meter} & \SI{83}{\micro\meter} & Marken
+\textbf{hardware-latchen}\\
+$1^\circ$-Schrittzeit $L_\mathrm{R}/(360\,v)$ & \SI{1.7}{\milli\second} &
+\SI{0.17}{\milli\second} & FIFO-Takt/Encoder-Capture prüfen\\
+\bottomrule
+\end{tabular}
+\caption{Was über die Dekade skaliert --- und was daraus folgt.}
+\label{tab:dekade}
+\end{table}
+
+\paragraph{1. Parasitäre Totzeiten fressen das Budget.} Buszyklus,
+Servoreaktion und Sensorverarbeitung sind \emph{zeitfest} ($T_\mathrm{par}$).
+Bei \SI{0.6}{\second} Transporttotzeit sind \SI{10}{\milli\second} Elektronik
+unsichtbar; bei \SI{0.06}{\second} sind sie 17\,\% --- ein
+Totzeit-Modellfehler, den der Längen-FIFO \emph{nicht} kennt. Mit dem
+Robustheitsbudget $\omega_n\delta\lesssim0{,}3$ zu \eqref{eq:smith_robust}
+und $\omega_n\approx 2/\Tt=2v/L$ folgt die zentrale Auslegungsregel:
+\begin{equation}
+\omega_n\,T_\mathrm{par}\le 0{,}3
+\quad\Longleftrightarrow\quad
+\boxed{\;v_{\max}\;=\;0{,}15\,\frac{L}{T_\mathrm{par}}\;}
+\label{eq:vmax_par}
+\end{equation}
+Beispiel: $T_\mathrm{par}=\SI{6}{\milli\second}$ (Marken-Hardwarelatch,
+\SI{2}{\milli\second} Bus, schneller Servo) $\Rightarrow
+v_{\max}=\SI{12.5}{\meter\per\second}=750$\,m/min --- Reserve vorhanden.
+Mit \SI{15}{\milli\second} (Software-Polling, träger Antrieb) endet die
+volle Bandbreite schon bei 300\,m/min: \emph{oberhalb muss $\omega_n$
+zurückgenommen oder $T_\mathrm{par}$ kompensiert werden} (parasitäre
+Totzeit mit in den Smith-FIFO legen --- als \emph{Zeit}anteil zusätzlich
+zum Längenanteil).
+
+\paragraph{2. Der Markenzeitstempel wird zum Präzisionsteil.} Ein fester
+Zeitjitter $\delta t$ wird zum Längenfehler $v\,\delta t$: Bei 500\,m/min
+kosten \SI{10}{\micro\second} bereits \SI{83}{\micro\meter} --- mehr als
+das ganze Toleranzband. Konsequenz: Markenflanke per
+\textbf{Hardware-Capture gegen den Encoder} latchen (Touch-Probe-Eingang),
+nie im Software-Task pollen; Kamerasensoren: Belichtungszeit
+$\ll L_\mathrm{Toleranz}/v$ ($<\SI{6}{\micro\second}$ für
+\SI{50}{\micro\meter} bei 500\,m/min).
+
+\paragraph{3. Zugregelkreis und Traktion wandern.} Die Zugstrecke
+$EA/(L s+v)$ verliert über die Dekade den Faktor~10 an Gleichverstärkung
+--- der Zug-PI der Schwesterausarbeitung braucht Gain-Scheduling
+$K_P\propto v$ (oder normierte Auslegung). Gleichzeitig sinkt die
+\emph{Traktion}: Luftmitführung baut bei hoher Geschwindigkeit einen
+Luftfilm zwischen Bahn und Walze auf, $\mu_\mathrm{eff}$ fällt, die
+Capstan-Grenze rückt näher --- Zugsollwert- und Nipkraft-Kennlinien über
+$v$ hinterlegen, sonst meldet sich das Register mit „unerklärlichem``
+Schlupf.
+
+\paragraph{4. Der Prozess selbst verschiebt das Register.} Die
+Trocknerverweilzeit fällt $\propto 1/v$: Bahntemperatur und -feuchte am
+Folgewerk ändern sich, mit ihnen $EA$ und die hygrothermale Dehnung ---
+das Register wandert \emph{reproduzierbar} mit der Geschwindigkeit. Das
+regelt man nicht weg, das steuert man vor: die
+\textbf{$v$-Kennlinie} $e_\mathrm{off}(v)$ (klassische
+„Registerkurve``) wird beim Hochfahren als
+Trajektorie mitgeführt, per Lauf gelernt und abgelegt. Der Störbeobachter
+(Abschn.~\ref{sec:kalman}) fängt den Rest als langsame Drift.
+
+\paragraph{5. Resonanzen werden durchfahren, nicht bewohnt.}
+$f_\mathrm{rev}$ und Harmonische wandern von 1{,}7 auf \SI{16.7}{\hertz}
+und kreuzen dabei \emph{feste} Struktur- und Bahneigenfrequenzen; zudem
+wachsen unwuchtinduzierte Störanteile $\propto\omega^2$ --- die
+geometrische Exzentrizität bleibt winkelfest (ILC gültig), die
+\emph{Kraftanteile} ändern ihre Amplitude mit $v$. Praxis: Rampe zügig
+durch Resonanzbereiche legen (keine Haltepunkte dort), \textbf{ILC während
+der Rampe einfrieren} und auf der Zielgeschwindigkeit zwei, drei Umläufe
+nachlernen lassen; Rampen-FF \eqref{eq:rampff} und Zug-FF
+\eqref{eq:zugff} aktiv --- der Rampenberg selbst ist Vorsteuer-, nicht
+Reglersache.
+
+\paragraph{Und die Stellautorität.} Der Draw ist relativ: dieselbe
+Korrekturrate kostet bei 500\,m/min die zehnfache Servo-Differenzdrehzahl.
+Stellbereich und -dynamik der Registerachsen gegen die erwarteten
+Störraten bei Maximalgeschwindigkeit auslegen --- eine Achse, die bei
+50\,m/min souverän wirkt, kann bei 500 am Anschlag kleben.
+
+\begin{merkbox}[Checkliste Hochrampen 50 $\to$ 500 m/min]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item Register komplett im \textbf{Längenbereich} (FIFO, Draw, rapportsynchron)
+--- dann sind Regler, Washout, Smith, ILC über die Dekade parameterfrei.
+\item Parasitäre Totzeiten bilanzieren: $v_{\max}=0{,}15\,L/T_\mathrm{par}$
+\eqref{eq:vmax_par}; zu klein? $T_\mathrm{par}$ senken (Hardware-Latch)
+oder als Zeitanteil in den Smith-FIFO legen.
+\item Marken \textbf{hardware-latchen}; Jitterbudget $\delta t\le
+L_\mathrm{Tol}/(2v)$ nachweisen.
+\item Zug-PI $K_P\propto v$ schedulen; Traktions-/Nipkraft-Kennlinie
+über $v$ hinterlegen.
+\item $v$-Registerkennlinie $e_\mathrm{off}(v)$ als Vorsteuerung
+mitführen (Trockner!).
+\item Rampen-FF $k_a\dot v$ und Zug-FF aktiv; ILC-Freeze in der Rampe,
+Nachlernen auf Zielgeschwindigkeit.
+\item Resonanzbereiche zügig durchfahren; Stellautorität der
+Registerachsen bei $v_{\max}$ verifizieren.
+\item Freigabelogik wie bei der Inbetriebnahme: Stufen
+50/100/200/350/500 mit Kennzahlprüfung je Stufe
+(Tab.~\ref{tab:startup_reg}).
+\end{enumerate}
+\end{merkbox}
+
+\subsection{Zeit- oder Längenbereich? Die Implementierungsentscheidung}\label{sec:zeitvslaenge}
+
+Dieser Abschnitt hat konsequent für den Längenbereich argumentiert --- eine
+Marktlösung verdient trotzdem die \emph{ehrliche} Gegenüberstellung, denn der
+Zeitbereich hat reale Stärken, und die beste Implementierung nutzt beide
+Domänen dort, wo sie physikalisch zu Hause sind.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}p{0.30\linewidth}p{0.31\linewidth}p{0.31\linewidth}@{}}
+\toprule
+\textbf{Kriterium} & \textbf{Zeitbereich} (fester $T_s$) &
+\textbf{Längenbereich} ($\xi$, $\Delta\xi$)\\
+\midrule
+Streckenmodell & $\Tt$, Verstärkung $\propto v$: über die Dekade
+50--500\,m/min Faktor~10 nachführen & $G(z)=L_\mathrm{R}z^{-d}/(z-1)$:
+\textbf{ein} Parametersatz, exakt invariant \eqref{eq:Gxi}\\[2pt]
+Rampen & Scheduling hinkt der Rampe nach; Zeitpuffer werden falsch &
+gratis richtig (Szenario D der Benchmarkstudie)\\[2pt]
+Stillstand & Puffer laufen weiter --- Stillstandstest scheitert &
+friert per Konstruktion ein\\[2pt]
+Markenmessung & Abtastrate variiert mit $v$: zeitdiskrete Auslegung mit
+wandernder Abtastzeit & äquidistant in Länge --- Messung und Regelbasis
+synchron\\[2pt]
+Task-Design, CPU-Last & fester Takt, deterministisch, SPS-Standard &
+ereignisgetrieben ungewohnt; Last steigt mit $v$
+(Tab.~\ref{tab:dekade})\\[2pt]
+Messrauschfilter & natürlich: elektrisches Rauschen \emph{ist}
+zeitgebunden & Längen-Tiefpass hat wandernde Zeit-Eckfrequenz\\[2pt]
+Parasitäre Totzeiten & modellrichtig (Bus, Servo sind Zeitgrößen) &
+werden zur wandernden Länge $v\,T_\mathrm{par}$
+(Abschn.~\ref{sec:hochrampen})\\[2pt]
+Werkzeuge, Ausbildung & Bode, Lehrbuch, jeder Techniker & Umdenken
+nötig; Diagnose in Bahnmetern ungewohnt\\[2pt]
+Parametrierung (UX) & $v$-Kennlinienfelder pflegen & Geometrie eingeben
+($L$, $L_\mathrm{R}$), fertig\\
+\bottomrule
+\end{tabular}
+\caption{Faire Gegenüberstellung --- keine Domäne gewinnt alle Zeilen.}
+\label{tab:zeitvslaenge}
+\end{table}
+
+\paragraph{Was der Zeitbereich wirklich besser kann.} Drei Dinge, und sie
+sind nicht verhandelbar: \textbf{(1)}~Elektrisches Sensorrauschen,
+Filterauslegung und Anti-Aliasing leben in Sekunden --- ein im Längenbereich
+ausgelegtes Filter ändert seine Zeit-Eckfrequenz mit jeder
+Geschwindigkeit und rauscht bei langsamer Fahrt bzw.\ verschleift bei
+schneller. \textbf{(2)}~Parasitäre Totzeiten (Buszyklus, Servoreaktion,
+Sensorlatenz) sind Zeitgrößen; im Längenmodell wandern sie mit $v$
+(Abschn.~\ref{sec:hochrampen}) und müssen als expliziter Zeitanteil
+mitgeführt werden. \textbf{(3)}~Überwachung, Timeouts,
+Sicherheitsreaktionen und --- oft übersehen --- Störungen, die im
+\emph{Stillstand} weiterlaufen (Temperaturdrift, Trocknerabkühlung):
+eine rein längenbasierte Regelung ist im Stillstand blind; nach langer
+Pause begrüßt sie das Anfahren mit einem Registersprung, wenn niemand
+den Schätzer re-referenziert.
+
+\paragraph{Die Marktlösung: Längenzustand im Zeittask.} Der scheinbare
+Konflikt löst sich in einer Hybridarchitektur auf, die jede Größe in
+ihrer \emph{natürlichen} Domäne führt --- ausgeführt in einem
+gewöhnlichen, festen, deterministischen Zeittask, dessen Bausteine als
+Taktargument das Bahnweg-Inkrement $\Delta\xi$ erhalten
+(Abschn.~\ref{sec:fb}): \emph{Ausführung in Zeit, Zustandsfortschritt in
+Länge.} Damit erbt man die SPS-Tauglichkeit und planbare CPU-Last des
+Zeitbereichs \emph{und} die Invarianz des Längenbereichs ---
+$\Delta\xi=0$ im Stillstand erledigt den Einfriertest nebenbei.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Domäne} & \textbf{Dort lebt} & \textbf{Warum}\\
+\midrule
+Länge $\xi$ & Strecke, Smith-/KF-FIFOs, Washout, Draw,
+Markenindex & Transport ist Geometrie\\
+Winkel $\theta$ & ILC-Tabelle, Exzentrizitäts-Notch & Störung ist
+zylinderfest\\
+Zeit $t$ & Rauschfilter, $T_\mathrm{par}$-Anteil im Prädiktor,
+Timeouts, & Elektronik und Umwelt\\
+& Stillstandslogik (Drift-Schätzer, Re-Referenzierung) & laufen in
+Sekunden\\
+\bottomrule
+\end{tabular}
+\caption{Drei Domänen, eine Architektur: jede Größe in ihrer Heimat.}
+\label{tab:domaenen}
+\end{table}
+
+\paragraph{UX: die Domänenwahl entscheidet die Bedienbarkeit.} Die
+Implementierungsentscheidung ist auch eine Produktentscheidung:
+\textbf{Parametrierung in Geometrie} --- der Inbetriebnehmer gibt ein,
+was er am Maßband ablesen kann ($L$, $L_\mathrm{R}$, Sensorabstand),
+die Auslegung (Regler, Washout-Pol, Vorhalte) rechnet die Bibliothek aus
+den hinterlegten Formeln dieses Dokuments selbst; \emph{ein}
+Parametersatz für alle Geschwindigkeiten ersetzt das v-Kennlinienfeld
+samt seiner Fehlbedienungsfläche. \textbf{Diagnose in beiden Achsen}:
+Trends und Spektren wahlweise über Zeit \emph{und} über Bahnmeter ---
+die Länge-FFT ist das stärkste Servicewerkzeug überhaupt, denn jeder
+Störer erscheint dort als \emph{feste} Längenperiode
+(\SI{0.94}{\meter}? Das ist der Umfang der Kühlwalze), unabhängig von
+der Geschwindigkeit, während er im Zeitspektrum mit der Drehzahl
+verschmiert. \textbf{Ehrliche Zustandsanzeige}: im Stillstand meldet die
+HMI „Regelung ruht --- Bahn steht`` statt einen scheinbar toten Regler
+zu zeigen; nach langem Stillstand fordert sie die Re-Referenzierung an.
+Und \textbf{Testbarkeit als Feature}: dieselben Bausteine laufen als
+C99 offline gegen die Simulationen dieses Dokuments --- der digitale
+Zwilling ist kein Zusatzprojekt, sondern ein Compilerlauf.
+
+\begin{merkbox}[Zeit vs.\ Länge: die Entscheidungsregel]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item \textbf{Transport ist Länge, Elektronik ist Zeit, Zylinder ist
+Winkel} --- jede Größe in ihrer Heimatdomäne, keine Ausnahme.
+\item Ausführen im \textbf{festen Zeittask}, fortschreiten mit
+$\Delta\xi$: SPS-Determinismus plus Invarianz
+($\Delta\xi=0\Rightarrow$ Stillstand gratis richtig).
+\item Rauschfilter und $T_\mathrm{par}$ \textbf{nie} in Länge legen;
+Totzeit-FIFOs und Entkoppler \textbf{nie} in Zeit.
+\item UX: Geometrie parametrieren, in beiden Domänen diagnostizieren
+(Länge-FFT!), Stillstand ehrlich anzeigen.
+\item Reiner Zeitbereich bleibt vertretbar für Maschinen mit
+\emph{einer} festen Geschwindigkeit --- und wird bei der ersten
+Rampe zur Altlast.
+\end{enumerate}
+\end{merkbox}
+
+\subsection{Inventar der Transportglieder: wo ein Puffer nötig ist --- und wo nicht}\label{sec:transport}
+Die Längen-Implementierung steht und fällt mit der Frage, \emph{welche} Signale
+ein Transportglied (Längen-FIFO) brauchen --- und welche gerade keines. Ein
+überzähliger Puffer ist genauso ein Fehler wie ein fehlender: er verschiebt
+die Kompensation an die falsche Stelle. Tabelle~\ref{tab:transport} ist das
+vollständige Inventar der Architektur aus Abschn.~\ref{sec:arch}.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}p{0.26\linewidth}p{0.16\linewidth}p{0.50\linewidth}@{}}
+\toprule
+\textbf{Element} & \textbf{Transportglied?} & \textbf{Inhalt, Länge, Anmerkung}\\
+\midrule
+Smith-Prädiktor & \textbf{ja, zwingend} & FIFO der \emph{angewandten, begrenzten}
+Stellgröße über den Nip-Sensor-Abstand $L$; sub-rapportfeine Auflösung
+(s.\,u.).\\[2pt]
+Kalman-Marken\-korrektur & \textbf{ja, zwingend} & Historie der Schätzung
+$\hat e$ (oder der $u$ zur Nachprädiktion) über $L$: die Innovation wird gegen
+$\hat e(\xi-L)$ gebildet, nie gegen $\hat e(\xi)$.\\[2pt]
+ILC & nein & zyklische Winkeltabelle genügt; der Totzeit-Vorhalt ist ein
+\emph{Indexversatz} $m=L$ in Winkelschritten, kein Puffer.\\[2pt]
+Washout-Entkoppler & nein & ein PT$_1$-Zustand je Koppelpfad ($W^2$: zwei);
+Differenzlaufzeit ist null \eqref{eq:Ddyn}.\\[2pt]
+Zug-FF, eigenes Feld & nein & am Entstehungsort kompensieren
+\eqref{eq:zugff} --- jede künstliche Verzögerung verschenkt genau den
+Vorsprung, der den Mechanismus ausmacht.\\[2pt]
+Zug-FF, Messort stromauf & sinnvoll & liegt die Lastzelle ein Feld weiter
+oben, richtet ein Längenversatz Messort\,$\to$\,Feldeintritt die Aufschaltung
+zeitlich aus.\\[2pt]
+2-DOF-Vorsteuerung & nein & $\dot r(\xi+L)$ ist \emph{Look-ahead} im selbst
+geplanten Profil --- vorauslesen statt puffern.\\[2pt]
+Splice-/Job-Tracking & sinnvoll & Längenzähler je Ereignis: Werk $i$ löst
+seine Korrektur aus, wenn das Ereignis \emph{seinen} Nip passiert (s.\,u.).\\
+\bottomrule
+\end{tabular}
+\caption{Transportglieder der Gesamtarchitektur: zwingend, sinnvoll, oder
+bewusst keines.}
+\label{tab:transport}
+\end{table}
+
+\paragraph{Welche Länge wofür.} Alle \emph{messbezogenen} Verzögerungen
+(Smith-FIFO, Kalman-Innovation, ILC-Vorhalt) verwenden den
+\textbf{Nip-Sensor-Abstand}; die Washout-Relaxation \eqref{eq:washout}
+verwendet die \textbf{Feldlänge}. In der Standardbauform (Sensor am Folgenip,
+Abschn.~\ref{sec:aufbau}) sind beide identisch $=L$ --- sitzt der Sensor
+woanders, müssen die zwei Längen getrennt parametriert werden. Genau dafür
+werden in Schritt~0 der Inbetriebnahme \emph{beide} Längen vermessen.
+
+\paragraph{Fraktionale Totzeit: nie auf Rapporte runden.}
+$d=L/L_\mathrm{R}$ ist in realen Maschinen selten ganzzahlig. Rundet man den
+Smith-FIFO auf ganze Rapporte, entsteht ein Totzeitfehler bis
+$\delta=0{,}5\,T_\mathrm{R}$ --- bei $d=1$ also $0{,}5\,\Tt$, womit das
+Robustheitsbudget $\omega_n\delta\lesssim0{,}3$ zu \eqref{eq:smith_robust} um
+ein Vielfaches überzogen ist. Der FIFO gehört deshalb in \emph{feiner
+Längenauflösung} geführt (bewährt: $1^\circ$ Zylinderwinkel
+$=L_\mathrm{R}/360$), der fraktionale Rest wird linear interpoliert.
+
+\paragraph{Gespeichert wird, was wirkt.} In den Smith-FIFO gehört die
+\emph{begrenzte} Stellgröße nach Sättigung und Ratenlimit --- nicht der rohe
+Reglerausgang. Sonst prädiziert das Modell Wirkungen, die der Aktor nie
+erbracht hat; das ist die FIFO-Seite des Anti-Windup (Abschn.~\ref{sec:aw}).
+
+\paragraph{Stillstand und Reset.} Bei $v\to0$ frieren längenindizierte Puffer
+ein --- physikalisch korrekt, denn ohne Bahnbewegung gibt es keinen Transport.
+Zeitindizierte Puffer liefen falsch weiter: \emph{der Stillstandstest ist der
+schnellste Weg, eine fehlerhafte Zeitimplementierung zu entlarven.} Nach
+Bahnriss oder Neueinzug werden alle FIFOs mit null geflutet und die Schätzer
+reinitialisiert; die erste Pufferlänge $L$ nach dem Start ist „blind`` ---
+der Regler wird erst nach einem vollen FIFO-Durchlauf auf volle Verstärkung
+geschaltet.
+
+\paragraph{Splice-Tracking: das Transportglied der Produktion.}
+Der Splice wird am Abwickler erkannt (Sensor oder Klebestellen-Signal); ab da
+führt ein \textbf{Längenzähler} seine Position durch die Maschine. Jedes Werk
+kennt seinen Bahnweg-Abstand zum Erkennungsort und löst seine
+Splice-Korrektur \eqref{eq:startup_traj} bzw.\ Parameterumschaltung genau
+dann aus, wenn der Zähler seinen Nip erreicht --- nicht vorher (Korrektur ohne
+Ursache) und nicht über die Marke (eine Markenperiode plus Totzeit zu spät).
+Dasselbe Prinzip trägt Materialwechsel ($EA$!), Bahnflicken und
+Druckbildwechsel durch die Linie.
+
+\paragraph{Speicherbedarf.} Ein FIFO umfasst $L/\Delta\xi$ Einträge; bei
+$1^\circ$-Auflösung und $d=2$ sind das $720$ Gleitkommawerte je Werk ---
+als \emph{statischer Ringpuffer ohne dynamische Allokation} auf jeder
+Industriesteuerung problemlos (und C99-konform) realisierbar.
+
+\begin{merkbox}[Goldene Regeln der Transportglieder]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item Jede Verzögerung im Regler ist eine \emph{Strecke}, keine Zeit.
+\item Nur zwei Elemente brauchen echte Puffer: Smith-FIFO und
+Kalman-Historie. Alles andere ist Tabelle (ILC), Filter (Washout) oder
+Look-ahead (2-DOF).
+\item Gespeichert wird die \emph{begrenzte} Stellgröße.
+\item Fraktionale Totzeit interpolieren --- nie auf Rapporte runden.
+\item Stillstandstest: bei $v=0$ muss alles einfrieren; was weiterläuft,
+ist falsch implementiert.
+\end{enumerate}
+\end{merkbox}
+
+% ============================ 13 ILC THEORIE ============================
+\section{Zielarchitektur: Entkopplung mit einem integrierten Regler}\label{sec:arch}
+
+Dieser Abschnitt fügt die Bausteine der vorigen Kapitel zu \emph{einer}
+Gesamtarchitektur zusammen: ein Entkopplungsnetzwerk, dahinter je
+Achse \emph{ein} Regler, der aus Vorsteuerung, Rückführregler und einem
+Kalman-Filter mit Störbeobachter besteht. Wird ein Registerfehler erkannt, wird
+eine glatte Trajektorie berechnet, die ihn ausgleicht, und über die Folgeachse
+gestellt. Abbildung~\ref{fig:overview} zeigt zunächst das \textbf{Gesamtsystem}
+mit allen Elementen aus den Teilen B--D; Abb.~\ref{fig:arch} vertieft
+anschließend den Achsregler-Kern.
+
+\begin{figure}[h]
+\centering
+\definecolor{sage}{HTML}{4E7E5A}
+\begin{tikzpicture}[>=Latex, font=\scriptsize,
+  blk/.style={draw=primary, fill=primary!8, rounded corners=2pt, align=center, inner sep=2.5pt, minimum height=7mm},
+  ffb/.style={draw=sage, fill=sage!10, rounded corners=2pt, align=center, inner sep=2.5pt, minimum height=7mm},
+  est/.style={draw=accent, fill=accent!8, rounded corners=2pt, align=center, inner sep=2.5pt, minimum height=7mm},
+  fifo/.style={draw=gray60, fill=gray60!10, align=center, inner sep=2pt, minimum height=5.5mm},
+  sum/.style={draw, circle, inner sep=0pt, minimum size=4.5mm},
+  ln/.style={->, gray60}]
+  % ---- Vorsteuer-Ebene (oben) ----
+  \node[ffb] (zff)  at (0,2.0) {Zug-FF\\$\mathrm{DT}_1\{\tilde T\}$};
+  \node[ffb] (rff)  at (2.4,2.0) {Rampen-FF\\$k_a\dot v$};
+  \node[ffb] (ilc)  at (4.8,2.0) {ILC-Tabelle\\(winkelind.)};
+  \node[ffb] (tff)  at (7.2,2.0) {2-DOF\\$\dot r(\xi{+}L)$};
+  % ---- Hauptpfad ----
+  \node[blk] (traj) at (0,0) {Trajektorien-\\generator};
+  \node[sum] (s1)   at (2.0,0) {};
+  \node[blk] (pi)   at (3.5,0) {PI/PD\\(auf $r-\hat e$)};
+  \node[sum] (s2)   at (5.3,0) {};
+  \node[blk] (dec)  at (7.2,0) {$\mathbf D(s)$\\Washout-\\Entkoppler};
+  \node[blk] (drv)  at (9.5,0) {Servo\\(Draw $r_i$)};
+  \node[blk] (web)  at (11.6,0) {Bahn\\$e^{-Ls}$};
+  % ---- Schaetz-Ebene (unten) ----
+  \node[est] (kf)   at (5.3,-2.3) {Kalman-Prädiktor\\$+$ Markenkorrektur};
+  \node[fifo](hist) at (8.2,-2.3) {Längen-FIFO\\$\hat e$-Historie $L$};
+  \node[est] (sens) at (11.6,-2.3) {Marken-\\sensor};
+  \node[fifo](spl)  at (0,-2.3) {Splice-Tracker\\(Längenzähler)};
+  % ---- Verbindungen Hauptpfad ----
+  \draw[ln] (traj) -- node[above]{$r$} (s1);
+  \draw[ln] (s1) -- (pi);
+  \draw[ln] (pi) -- (s2);
+  \draw[ln] (s2) -- node[above]{$v_i$} (dec);
+  \draw[ln] (dec) -- node[above]{$u$} (drv);
+  \draw[ln] (drv) -- (web);
+  \node at (1.78,0.27){\tiny$+$}; \node at (1.83,-0.30){\tiny$-$};
+  % ---- FF-Summationen ----
+  \draw[ln] (zff.south) -- ++(0,-0.55) -| (s2.north);
+  \draw[ln] (rff.south) -- ++(0,-0.55) -| (s2.north);
+  \draw[ln] (ilc.south) -- ++(0,-0.55) -| (s2.north);
+  \draw[ln] (tff.south) |- ++(-1.2,-0.55) -| (s2.north);
+  % ---- Schaetzpfad ----
+  \draw[ln] (web.south) -- ++(0,-0.7) -| (sens.north);
+  \draw[ln] (sens) -- node[above]{$z_k$ ($+T_\mathrm{t}$)} (hist);
+  \draw[ln] (hist) -- (kf);
+  \draw[ln] (kf.west) -| node[pos=0.85,right]{$\hat e$} (s1.south);
+  \draw[ln] (kf.north) -- node[right]{$-\hat d/K_\mathrm{s}$} (s2.south);
+  \draw[ln] (kf.west) -- ++(-2.0,0) |- (traj.south east);
+  % ---- Splice ----
+  \draw[ln] (spl.north) -- node[right]{Trigger je Werk} (traj.south);
+  % ---- Smith-FIFO am Servo ----
+  \node[fifo] (sfifo) at (9.5,1.4) {Smith-FIFO\\$u$ über $L$};
+  \draw[ln, gray60, dashed] (drv.north) -- (sfifo.south);
+  \draw[ln, gray60, dashed] (sfifo.west) -| (pi.north);
+  % Rahmen
+  \draw[gray60, dashed, rounded corners] (-1.35,-1.0) rectangle (8.35,2.8);
+  \node[gray60, anchor=west] at (-1.3,3.05){\small je Achse: Vorsteuerebene (grün) $+$ Regelkern (blau)};
+\end{tikzpicture}
+\caption{Übersichtsarchitektur des Gesamtsystems. \textbf{Grün} die vier
+Vorsteuerpfade (Zug-FF, Rampen-FF, ILC, 2-DOF-Trajektorie), die jeweils eine
+Störklasse strukturell abfangen; \textbf{blau} der Regelkern mit PI/PD, dem
+dynamischen Washout-Entkoppler $\mathbf D(s)$ und der Draw-Ausgabe an den
+Servo; \textbf{rot} die Schätzschicht (Kalman mit Markenkorrektur);
+\textbf{grau} die Transportglieder aus Tab.~\ref{tab:transport} (Smith-FIFO,
+$\hat e$-Historie, Splice-Tracker) --- sämtlich längenindiziert.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Schichtenaufbau}
+Die Architektur trennt drei Aufgaben sauber (Abb.~\ref{fig:arch}):
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item \textbf{Schätzschicht} --- ein Kalman-Filter mit Störbeobachter
+      (Abschn.~\ref{sec:kalman}) liefert aus den getakteten, transportverzögerten Marken ein
+      \emph{zeitkontinuierliches} $\hat e(t)$ und die Störschätzung $\hat d(t)$.
+\item \textbf{Reglerschicht (je entkoppelter Achse)} --- Trajektoriengenerator,
+      Vorsteuerung $\dot r(t+\Tt)$ und Rückführregler arbeiten auf der
+      \emph{entkoppelten} SISO-Schleife.
+\item \textbf{Entkopplungsschicht} --- das statische Netzwerk $\mathbf B^{-1}$
+      (Abschn.~\ref{sec:mimo}) bildet die achsweisen Stellgrößen $\mathbf v$ auf die realen
+      Antriebe $\mathbf u$ ab und hält jede Korrektur lokal.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, font=\footnotesize,
+  box/.style={draw=primary, fill=primary!8, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm},
+  est/.style={draw=accent, fill=accent!8, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm},
+  sum/.style={draw, circle, inner sep=0pt, minimum size=5mm},
+  ln/.style={->, gray60}]
+  \node[box] (traj) at (0,0) {Trajektorien-\\generator (glatt)};
+  \node[sum] (s1) at (2.7,0) {};
+  \node[box] (pid) at (4.1,0) {PI/PD};
+  \node[sum] (s2) at (5.7,0) {};
+  \node[box] (dec) at (7.2,0) {$\mathbf{D}(s)$};
+  \node[box] (plant) at (9.4,0) {Antriebe\\$+$ Bahn};
+  \coordinate (eout) at (11.4,0);
+  \node[box] (ff) at (4.1,1.7) {Vorsteuerung\\$\dot r(t{+}\Tt)$};
+  \node[est] (kf) at (5.7,-2.5) {Kalman-Filter\\$+$ Störbeobachter};
+  \node[est] (sens) at (9.4,-2.5) {Marken-\\sensor};
+  \draw[ln] (traj) -- node[above]{$r$} (s1);
+  \draw[ln] (s1) -- (pid);
+  \draw[ln] (pid) -- node[above]{$v_{\mathrm{fb}}$} (s2);
+  \draw[ln] (s2) -- (dec);
+  \draw[ln] (dec) -- node[above]{$u$} (plant);
+  \draw[ln] (plant) -- node[above]{$e$} (eout);
+  \node at (2.45,0.28){\scriptsize$+$};
+  \node at (2.55,-0.30){\scriptsize$-$};
+  \node at (5.45,0.28){\scriptsize$+$};
+  \node at (5.9,0.30){\scriptsize$+$};
+  \node at (5.55,-0.30){\scriptsize$-$};
+  \draw[ln] (traj.north) |- (ff.west);
+  \draw[ln] (ff.east) -| (s2.north) node[pos=0.25,above]{$v_{\mathrm{ff}}$};
+  \draw[ln] (eout) |- (sens.east);
+  \draw[ln] (sens) -- node[above]{$z_k$} (kf);
+  \coordinate (vtap) at (6.45,0);
+  \draw[ln] (vtap) -- (6.45,-2.5) -- (kf.east);
+  \node[gray60] at (6.66,-1.5){\scriptsize $v$};
+  \draw[ln] (kf.west) -- (2.7,-2.5) -- node[right,pos=0.6]{$-\hat e$} (s1.south);
+  \draw[ln] (2.7,-2.5) -- (0,-2.5) -- node[left,pos=0.7]{$\hat e$} (traj.south);
+  \draw[ln] (kf.north) -- node[right]{$-\hat d/K_{\mathrm{s}}$} (s2.south);
+  \draw[gray60, dashed, rounded corners] (-1.3,-3.2) rectangle (6.7,2.4);
+  \node[gray60] at (-0.2,2.15){\small Regler (je entkoppelter Achse)};
+\end{tikzpicture}
+\caption{Zielarchitektur. Der Kalman-Filter mit Störbeobachter (rot) liefert
+$\hat e$ und $\hat d$; der Trajektoriengenerator erzeugt bei erkanntem Fehler eine
+glatte Sollkurve $r(t)$, die Vorsteuerung $\dot r(t+\Tt)$ führt sie aus, der
+Rückführregler korrigiert den Trackingfehler $r-\hat e$, und $-\hat d/K_\mathrm{s}$
+hebt langsame Störungen vor. Der dynamische Entkoppler $\mathbf D(s)$
+\eqref{eq:Ddyn} verteilt die achsweisen Stellgrößen auf die Antriebe.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Signalfluss und Stellgesetz}
+Pro entkoppelter Achse $i$ überlagern sich drei Beiträge auf der achsweisen
+Stellgröße $v_i$, die anschließend über den dynamischen Entkoppler
+$\mathbf D(s)$ \eqref{eq:Ddyn} --- in erster Näherung $\mathbf B^{-1}$ ---
+auf die Antriebe geht:
+\begin{equation}
+\mathbf u(t)=\mathbf B^{-1}\Bigl[
+\underbrace{\dot{\mathbf r}(t+\Tt)}_{\text{Vorsteuerung}}
++\underbrace{\mathbf v_{\mathrm{fb}}(t)}_{\text{Rückführung auf }r-\hat e}
+\;-\;\underbrace{\hat{\mathbf d}(t)/K_\mathrm{s}}_{\text{Störvorsteuerung}}
+\Bigr].
+\label{eq:arch_total}
+\end{equation}
+Der Rückführanteil wirkt auf dem \emph{geschätzten} Trackingfehler
+$\tilde e=r-\hat e$ (PD-Form, da der Kalman-Prädiktor die Vorhersage bereits
+liefert):
+\begin{equation}
+v_{\mathrm{fb}}=K_p\Bigl[(r-\hat e)+T_d\,\frac{\mathrm d}{\mathrm dt}(r-\hat e)\Bigr].
+\label{eq:arch_fb}
+\end{equation}
+$\hat e$ und $\hat d$ stammen aus dem intermittierenden Kalman-Filter
+\eqref{eq:kf_pred_x}: zeitkontinuierliche Prädiktion zwischen den Marken, diskrete
+Korrektur an jeder (um $\Tt$ verzögerten) Marke.
+
+\subsection{Arbeitsweise bei erkanntem Registerfehler}
+Stellt der Filter einen Offset $\hat e(t_0)=e_0$ fest (etwa nach Splice oder
+Jobstart), erzeugt der Trajektoriengenerator eine \emph{glatte} Sollkurve von
+$e_0$ auf $0$ --- z.\,B.\ das ruckbegrenzte Hann-Profil aus Abschn.~\ref{sec:2dof},
+\begin{equation}
+r(t)=\frac{e_0}{2}\Bigl[1+\cos\!\Bigl(\pi\tfrac{t-t_0}{T_\mathrm{m}}\Bigr)\Bigr],
+\qquad
+\dot r(t)=-\frac{\pi e_0}{2T_\mathrm{m}}\sin\!\Bigl(\pi\tfrac{t-t_0}{T_\mathrm{m}}\Bigr).
+\label{eq:arch_traj}
+\end{equation}
+Die Vorsteuerung $\dot r(t+\Tt)$ führt die Korrektur praktisch vollständig aus
+(Trackingfehler in der Größenordnung $\SI{0.04}{\micro\meter}$, Abschn.~\ref{sec:2dof}); der
+Rückführregler bügelt nur Modell- und Schätzfehler aus. Die Korrekturdauer
+$T_\mathrm{m}$ wird \emph{nicht} reglerseitig, sondern aus der zulässigen
+Zugschwankung gewählt (Gl.~\ref{eq:2dof_Tmin}). Über $\mathbf B^{-1}$ landet die
+Korrektur als Drehzahlversatz auf der \textbf{Folgeachse}, ohne die übrigen
+Felder anzustoßen.
+
+\subsection{Bewertung und Auslegungsempfehlung}
+Die Architektur ist strukturell vorbildlich: klare Aufgabenteilung, durch das
+Separationsprinzip getrennt auslegbar (Schätzer und Regler unabhängig), und sie
+deckt deterministische, stochastische und periodische Störungen mit je eigenem
+Mechanismus ab. Zwei Punkte zur Feinauslegung:
+
+\begin{merkbox}[PID neben Kalman --- bewusst reduzieren]
+Der Kalman-Filter ist der \emph{optimale Prädiktor}; er übernimmt bereits die
+Vorhersage, die sonst Smith-Prädiktor und D-Anteil leisten. Mit dem KF im Kreis
+ist der D-Anteil meist überflüssig und bringt vor allem Rauschen ein --- ein
+\textbf{PI oder PD} genügt. Die stationäre Ablage auf der integrierenden Strecke
+übernimmt vorzugsweise die \textbf{Störvorsteuerung} $-\hat d/K_\mathrm{s}$
+(Störbeobachter) statt eines vollen I-Anteils; das umgeht das
+Doppelintegrator-/I\textsuperscript{2}-Verhalten. Empfehlung: $\mathbf B^{-1}$
+$+$ Trajektorie/Vorsteuerung $+$ \emph{P/PD} $+$ Kalman/Störbeobachter.
+\end{merkbox}
+
+\noindent Für eine \emph{periodische} (zylindersynchrone) Reststörung wird die
+Architektur um den lernenden Vorsteueranteil $\mathbf u_{\mathrm{ff}}^{\mathrm{ILC}}$
+(Abschn.~\ref{sec:ilc}) ergänzt --- additiv auf $v$, winkelindiziert. Damit ist die
+Zielarchitektur vollständig:
+\begin{equation}
+\mathbf u=\mathbf B^{-1}\Bigl[\dot{\mathbf r}(t+\Tt)+\mathbf v_{\mathrm{fb}}(r-\hat{\mathbf e})
+-\hat{\mathbf d}/K_\mathrm{s}+\mathbf u_{\mathrm{ff}}^{\mathrm{ILC}}(\theta)\Bigr].
+\end{equation}
+
+% ============================ FUNKTIONSBAUSTEINE ============================
+\section{Funktionsbausteine: die Architektur in Software}\label{sec:fb}
+
+Die Übersichtsarchitektur (Abb.~\ref{fig:overview}) zerfällt in natürliche
+Software-Einheiten. Dieser Abschnitt schlägt einen Bausteinschnitt vor, der
+sich an bewährten Bibliothekskonventionen orientiert: \textbf{strikte
+C99-Kompatibilität bzw.\ IEC~61131-3-Parallelität, keine dynamische
+Speicherallokation, struct-basierte Instanzen, einheitliches
+Init/Update/Reset-Muster}, alle Zeiten in Sekunden, alle Längen in Metern,
+Guard-Klauseln gegen ungültige Parameter.
+
+\subsection{Bausteinschnitt}
+Leitprinzip: \emph{ein Baustein je Mechanismus aus
+Tab.~\ref{tab:transport}} --- so bleibt jede Störklasse, jedes Transportglied
+und jede Vorsteuerung einzeln testbar.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}llp{0.45\linewidth}@{}}
+\toprule
+\textbf{Baustein} & \textbf{Kernzustand} & \textbf{Aufgabe / Referenz}\\
+\midrule
+\texttt{LengthFifo} & Ringpuffer $L/\Delta\xi$ & längenindizierte Verzögerung
+mit fraktionaler Interpolation; Basis für Smith und KF
+(Abschn.~\ref{sec:transport}).\\[2pt]
+\texttt{RegSmithPI} & $I$, \texttt{LengthFifo} & PI mit Smith-Prädiktor in
+Geschwindigkeitsform, Anti-Windup auf der \emph{begrenzten} Stellgröße
+(Abschn.~\ref{sec:aw}).\\[2pt]
+\texttt{RegWashout} & ein PT$_1$ je Pfad & dynamischer Entkoppler
+$W\{x\}=x-\mathrm{TP}_1\{x\}$, Pol $a=e^{-1/d}$ \eqref{eq:Ddyn}.\\[2pt]
+\texttt{RegMarkKF} & $\hat e$, $\hat d$, \texttt{LengthFifo} &
+zeitkontinuierliche Prädiktion, Markenkorrektur gegen $\hat e(\xi-L)$
+(Abschn.~\ref{sec:kalman}).\\[2pt]
+\texttt{RegAngleILC} & Tabelle $N{=}360$ & winkelindiziertes Lernen mit
+nullphasigem Q-Filter und Indexvorhalt $m$ (Abschn.~\ref{sec:ilc}).\\[2pt]
+\texttt{RegTrajGen} & Phase, $e_0$ & ruckbegrenztes Hann-Profil $r,\dot r$
+mit Look-ahead $\xi{+}L$; $T_\mathrm{m}$ aus Materialgrenze
+(Abschn.~\ref{sec:2dof}).\\[2pt]
+\texttt{RegTensionFF} & DT$_1$, Kerbfilter & Zugaufschaltung
+\eqref{eq:zugff} inkl.\ $f_\mathrm{rev}$-Notch.\\[2pt]
+\texttt{RegRampFF} & --- & $u_\mathrm{ff}=k_a\dot v$ \eqref{eq:rampff};
+$k_a$ aus Identifikationsrampen.\\[2pt]
+\texttt{SpliceTracker} & Längenzähler je Ereignis & Ereignisposition durch
+die Maschine führen, Trigger je Werk (Abschn.~\ref{sec:transport}).\\[2pt]
+\texttt{RegisterAxis} & Komposition & verdrahtet die obigen Bausteine zu
+\emph{einer} Achse gemäß \eqref{eq:arch_total}.\\[2pt]
+\texttt{RegisterLine} & $n{-}1$ Achsen & Kaskade $+$ \texttt{RegWashout}-Kette
+($W$, $W^2$), Splice-Verteilung, Inbetriebnahme-Zustandsmaschine
+(Tab.~\ref{tab:startup_reg}).\\
+\bottomrule
+\end{tabular}
+\caption{Vorgeschlagener Bausteinschnitt: ein Baustein je Mechanismus.}
+\label{tab:fb}
+\end{table}
+
+\subsection{Schnittstellen-Skizze (C99)}
+Repräsentativ für alle Bausteine das Muster am Beispiel
+\texttt{RegSmithPI}; jeder Baustein folgt derselben Dreiteilung:
+\begin{center}
+\ttfamily\footnotesize
+\begin{tabular}{@{}l@{}}
+typedef struct \{\\
+\quad float Kp, Ti;\hspace{2.6em}/* Auslegung nach Gl.~\eqref{eq:pidesign} */\\
+\quad float L\_m, dXi\_m;\hspace{0.8em}/* Nip--Sensor-Strecke, FIFO-Auflösung */\\
+\quad float uMin, uMax;\hspace{0.9em}/* Stellgrenzen (Draw) */\\
+\quad float I;\hspace{5.4em}/* Integratorzustand */\\
+\quad LengthFifo fifo;\hspace{1.0em}/* angewandte Stellgröße über L */\\
+\} RegSmithPI;\\[3pt]
+bool~~RegSmithPI\_Init~~(RegSmithPI*, const RegSmithPI\_Par*);\\
+float RegSmithPI\_Update(RegSmithPI*, float e, float dXi);\\
+void~~RegSmithPI\_Reset~(RegSmithPI*);
+\end{tabular}
+\end{center}
+\texttt{Update} erhält das Bahnweg-Inkrement $\Delta\xi$ des Takts (nicht
+$T_s$!) --- damit ist der Baustein von Haus aus längensynchron und besteht den
+Stillstandstest (Abschn.~\ref{sec:transport}) per Konstruktion:
+$\Delta\xi=0\Rightarrow$ kein Zustandsfortschritt.
+
+\begin{merkbox}[Entwurfsregeln für die Bausteine]
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+\item \textbf{$\Delta\xi$ statt $T_s$} als Taktargument aller
+registerbezogenen Bausteine --- Längensynchronität ist API, nicht
+Aufrufdisziplin.
+\item \textbf{Ein Mechanismus, ein Baustein:} Vorsteuerungen sind additive,
+einzeln abschaltbare Pfade --- die Inbetriebnahme-Reihenfolge
+(Tab.~\ref{tab:startup_reg}) wird zu Freigabe-Bits.
+\item \textbf{Komposition statt Vererbung:} \texttt{RegisterAxis} hält seine
+Teilbausteine als Member; kein Baustein kennt seinen Nachbarn ---
+die Kopplung verdrahtet ausschließlich \texttt{RegisterLine}.
+\item \textbf{Determinismus:} feste Speichergrößen zur Init-Zeit
+(FIFO: $\lceil L/\Delta\xi\rceil$, ILC: $N$), keine Allokation im Update.
+\item \textbf{Testbarkeit:} jeder Baustein ist gegen die Simulationen dieses
+Dokuments verifizierbar (z.\,B.\ Abb.~\ref{fig:decoupler} für
+\texttt{RegWashout}).
+\end{enumerate}
+\end{merkbox}
+
+% ============================ INBETRIEBNAHME ============================
+\section{Inbetriebnahme und Start-up}\label{sec:startup}
+
+Die vorigen Abschnitte haben Strecke, Regler, Schätzer und Lernanteil
+\emph{einzeln} ausgelegt. Dieser Abschnitt bringt sie in der richtigen
+\textbf{Reihenfolge} ans Laufen. Leitgedanke: Eine Schleife wird erst geschlossen,
+wenn ihre Strecke gültig und alle \emph{inneren} Voraussetzungen erfüllt sind.
+Weil sich in der Kaskade ein Eingriff stromabwärts fortpflanzt
+(Gl.~\ref{eq:cascade}), wird \emph{von innen nach außen} und \emph{von Werk zu
+Werk} in Anlaufrichtung vorgegangen --- nie alle Registerregler gleichzeitig.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, font=\footnotesize,
+  st/.style={draw=primary, fill=primary!8, rounded corners=2pt, align=center,
+             inner sep=3pt, minimum height=8mm, minimum width=21mm},
+  ln/.style={->, gray60, line width=0.9pt}]
+  \node[st] (s0) at (0,0) {0\\Mechanik\\\& Sensorik};
+  \node[st] (s1) at (2.6,0) {1\\Servo-\\schleifen};
+  \node[st] (s2) at (5.2,0) {2\\Master \&\\Speedlauf};
+  \node[st] (s3) at (7.8,0) {3\\Zug /\\Entkopplung};
+  \node[st] (s4) at (10.4,0) {4\\Register-\\regler (PI)};
+  \node[st] (s5) at (2.6,-1.8) {5\\Smith-\\Prädiktor};
+  \node[st] (s6) at (5.2,-1.8) {6\\Kalman /\\Störbeob.};
+  \node[st] (s7) at (7.8,-1.8) {7\\ILC\\(winkelidx.)};
+  \node[st, draw=accent, fill=accent!8] (s8) at (10.4,-1.8) {Produktions-\\betrieb};
+  \draw[ln] (s0)--(s1); \draw[ln] (s1)--(s2); \draw[ln] (s2)--(s3); \draw[ln] (s3)--(s4);
+  \draw[ln] (s4.south) |- (s5.north -| s4) -- (s5);
+  \draw[ln] (s5)--(s6); \draw[ln] (s6)--(s7); \draw[ln] (s7)--(s8);
+\end{tikzpicture}
+\caption{Anlaufkette der Registerregelung. Erst die kinematischen und messtechnischen
+Voraussetzungen (Schritt~0--2), dann die Zug-/Entkopplungsbasis (3), dann die
+Feedback-Register\-regler (4). Die \emph{erweiternden} Bausteine --- Smith, Kalman,
+ILC --- werden zuletzt und einzeln zugeschaltet.}
+\label{fig:startup}
+\end{figure}
+
+\subsection{Schritt 0 -- Mechanik, Marken und die zwei Längen}
+Vor jeder Regelung werden die beiden geometrischen Größen aus
+Abschn.~\ref{sec:basis} \emph{vermessen}, weil aus ihnen Totzeit und Abtastung
+folgen:
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=2pt]
+\item \textbf{Nip-Sensor-Abstand $L$} (Einbaumaß) $\Rightarrow$ Totzeit
+      $\Tt=L/v$ (Gl.~\ref{eq:basis_Tt}).
+\item \textbf{Rapportlänge $L_\mathrm{R}=\pi D$} $\Rightarrow$ Abtastzeit
+      $T_\mathrm{R}=L_\mathrm{R}/v$ (Gl.~\ref{eq:basis_TR}) und Totzeit in
+      Schritten $d=L/L_\mathrm{R}$ (Gl.~\ref{eq:basis_ratio}).
+\end{itemize}
+Der \textbf{Markensensor} wird auf den Kontrast der Registermarke
+\emph{eingelernt} (Teach-in) und seine Triggerschwelle gesetzt; der Bezug ist
+stets der \textbf{Master-Encoder} (Phasenmessung, Abschn.~\ref{sec:aufbau}). Erst
+wenn jede Marke sauber und einmal je Rapport erkannt wird, ist die Messkette
+gültig.
+
+\begin{merkbox}[Ohne gültige Messkette kein Register]
+Ein falsch eingelernter Sensor oder eine verwechselte Bezugsflanke des Encoders
+erzeugt einen \emph{konstanten Scheinfehler}, den der Integrator unbegrenzt
+„wegregelt`` --- bis die Bahn reißt. Die Sensor-/Encoder-Kalibrierung ist daher
+Voraussetzung, nicht Beiwerk.
+\end{merkbox}
+
+\subsection{Schritt 1 -- innere Servoschleifen einzeln}
+Jedes Werk $i\!\ge\!2$ trägt einen winkelgeregelten Servo, dessen relative
+Geschwindigkeit $u_i$ die Stellgröße ist (Abschn.~\ref{sec:aktor}). Diese inneren
+Drehzahl-/Lageschleifen werden \emph{antriebsweise} eingestellt (typisch
+$\omega_n\approx\SI{100}{\radian\per\second}$, $\zeta=0{,}7$), \emph{bevor} ein
+Registerregler geschlossen wird. Erst damit gilt die Modellannahme, dass $u_i$
+unmittelbar als relative Bahngeschwindigkeit wirkt.
+
+\subsection{Schritt 2 -- Master festlegen, synchroner Speedlauf}
+Ein Werk wird zum \textbf{Geschwindigkeitsmaster} erklärt; alle übrigen Achsen
+folgen mit identischer Umfangsgeschwindigkeit. Bei niedriger Anfangsgeschwindigkeit
+laufen alle Achsen synchron, \emph{ohne} geschlossene Registerregler. Es stellt
+sich kein aktiver Registeraufbau ein --- vorhandene Lagefehler bleiben einfach
+stehen. Diese Phase dient der Prüfung von Bahnlauf, Marken­erkennung über $v$ und
+Encoder-Synchronität.
+
+\subsection{Schritt 3 -- Zugbasis und Entkopplung}
+Der Registerfehler entsteht aus \emph{ungleicher Dehnung}
+(Gl.~\ref{eq:hooke}); die Strecke $G(s)=\tfrac{K_\mathrm s}{s}e^{-\Tt s}$
+(Gl.~\ref{eq:plant}) gilt nur bei definierter, stabiler Bahnzug-Situation in den
+Zwischenfeldern. Daher wird zuerst der Bahnzug eingeregelt (bzw.\ über die
+Zug-Architektur der Schwesterausarbeitung \emph{Web Handling} aufgebaut) und das
+\textbf{statische Entkopplungsnetzwerk} $\mathbf B^{-1}$ (Abschn.~\ref{sec:arch})
+aktiviert. Erst dann sieht jeder Registerkanal nur seine eigene Achse, und die
+Verstärkungen dürfen aggressiv gesetzt werden.
+
+\begin{merkbox}[Vorzeichen des Entkopplers zuerst verifizieren]
+Ein Vorzeichenfehler in $\mathbf B^{-1}$ macht die Kaskade instabil. Vor dem
+Schließen der äußeren Register­regler wird die Entkopplung mit einem kleinen
+manuellen $u_i$-Sprung geprüft: Eine Oberlauf-Korrektur darf das \emph{Folgefeld
+nicht} sichtbar anstoßen.
+\end{merkbox}
+
+\subsection{Schritt 4 -- Registerregler sequentiell schließen}
+Nun werden die Register-PI-Regler \emph{einzeln und in Anlaufrichtung}
+geschlossen: erst Werk~2, nach Einschwingen Werk~3, dann Werk~4. Die Auslegung
+respektiert die fundamentale Totzeitgrenze
+\begin{equation}
+\omega_c\;\lesssim\;0{,}5\,\frac{v}{L}\;=\;\frac{0{,}5}{\Tt}
+\qquad(\text{Gl.~\ref{eq:bw}}),
+\label{eq:startup_bw}
+\end{equation}
+d.\,h.\ die Schleife wird \emph{bewusst langsamer} als die Totzeit gestellt. Soll-Register­werte
+werden als \textbf{Rampe} vorgegeben, nie als Sprung, damit der erzeugte
+Zug­impuls die Nachbarfelder nicht stört.
+
+\subsection{Schritt 5 -- Smith-Prädiktor zuschalten}
+Ist die PI-Schleife stabil, wird der \textbf{Smith-Prädiktor}
+(Abschn.~\ref{sec:smithprinzip}, Gl.~\ref{eq:pred}) mit der \emph{geschwindigkeitsgeführten} Totzeit
+$\Tt(v)=L/v$ scharf geschaltet. Er verschiebt die Totzeit aus der
+charakteristischen Gleichung und erlaubt eine höhere effektive Bandbreite ---
+ändert aber \emph{nichts} an der prinzipiellen Verzögerung $d\cdot\Tt$ bis eine
+Korrektur sichtbar wird. Bei großem Modellfehler in $\Tt$ wird der Prädiktor
+wieder etwas entschärft (Robustheit, Gl.~\ref{eq:smith_robust}).
+
+\subsection{Schritt 6 -- Kalman-Filter und Störbeobachter}
+Der intermittierende \textbf{Kalman-Filter} (Gl.~\ref{eq:kf_pred_x}) liefert ein
+zeitkontinuierliches $\hat e(t)$ zwischen den getakteten Marken und schätzt die
+langsame Störung $\hat d$. Er wird erst aktiviert, wenn die Marken stabil
+eintreffen; danach übernimmt die \textbf{Störvorsteuerung} $-\hat d/K_\mathrm s$
+die stationäre Ablage, sodass der I-Anteil reduziert werden kann
+(Empfehlung aus Abschn.~\ref{sec:startup} bzw.\ der Zielarchitektur:
+$\mathbf B^{-1}+$ Vorsteuerung $+$ P/PD $+$ Kalman).
+
+\subsection{Schritt 7 -- ILC zuletzt und winkelindiziert}
+Die \textbf{iterativ lernende Vorsteuerung} (ILC, Gl.~\ref{eq:ilc}) adressiert die
+\emph{zylindersynchrone} Reststörung (Exzentrizität). Sie darf erst zugeschaltet
+werden, wenn die Anlage \textbf{stationär mit konstanter Geschwindigkeit} läuft,
+denn das Lerngesetz ist \emph{winkelindiziert} ($\theta$) und setzt eine
+periodische, phasenbekannte Störung voraus. Bei Geschwindigkeits- oder
+Jobwechsel wird der Lernspeicher eingefroren oder über den Leck-Term langsam
+verworfen.
+
+\begin{kernbox}[Warum die Reihenfolge zwingend ist]
+Jeder erweiternde Baustein setzt den vorherigen voraus: Smith braucht eine stabile
+PI-Schleife; der Kalman-Filter braucht eine gültige Marken-Taktung; die ILC braucht
+stationären, winkelperiodischen Betrieb. Werden sie zu früh oder gleichzeitig
+aktiviert, „lernt`` bzw.\ prädiziert das System auf einer noch ungültigen Strecke
+--- der häufigste Grund für scheinbar „grundlos`` driftendes Register beim
+Hochlauf.
+\end{kernbox}
+
+\subsection{Job-Start und Splice: bekannte Offsets vorsteuern}
+Beim Jobstart oder nach einem \textbf{Splice} (Rollenwechsel) liegt ein
+\emph{bekannter} Anfangs­offset $e_0$ vor. Er wird nicht „weggeregelt``, sondern
+über die \textbf{2-DOF-Vorsteuerung} als glatte Trajektorie korrigiert
+(Gl.~\ref{eq:2dof_traj}):
+\begin{equation}
+r(t)=\frac{e_0}{2}\Bigl[1+\cos\!\Bigl(\pi\tfrac{t-t_0}{T_\mathrm{m}}\Bigr)\Bigr],
+\qquad v_{\mathrm{ff}}=\dot r(t+\Tt),
+\label{eq:startup_traj}
+\end{equation}
+über den dynamischen Entkoppler $\mathbf D(s)$ \eqref{eq:Ddyn} auf die
+Folgeachse aufgeschaltet. \emph{Wann} korrigiert wird, bestimmt das
+Splice-Tracking (Längenzähler, Abschn.~\ref{sec:transport}): jedes Werk löst
+seine Korrektur aus, wenn die Klebestelle seinen Nip passiert. Die Korrekturdauer
+$T_\mathrm{m}$ ist eine \emph{Werkstofffrage}, keine Reglerfrage: sie folgt aus
+der zulässigen Zugschwankung (Gl.~\ref{eq:2dof_Tmin}), nicht aus der Bandbreite.
+
+\subsection{Zahlenbeispiel zur Größenordnung}
+Mit $v=\SI{100}{\meter\per\minute}\approx\SI{1.67}{\meter\per\second}$,
+Nip-Sensor-Abstand $L=\SI{0.5}{\meter}$ und Zylinderdurchmesser $D=\SI{0.2}{\meter}$:
+\begin{align}
+\Tt&=\frac{L}{v}=\frac{0{,}5}{1{,}67}\approx\SI{0.30}{\second}, &
+L_\mathrm{R}&=\pi D\approx\SI{0.628}{\meter}, &
+T_\mathrm{R}&=\frac{L_\mathrm{R}}{v}\approx\SI{0.38}{\second},\\
+d&=\frac{L}{L_\mathrm{R}}\approx0{,}80\;(\approx1\ \text{Schritt}), &
+\omega_c&\lesssim\frac{0{,}5}{\Tt}\approx\SI{1.7}{\radian\per\second}. & &
+\end{align}
+Die Schleife wird also auf $\sim\SI{1.7}{\radian\per\second}$ gedeckelt; alles
+darüber muss über Smith (Schritt~5) bzw.\ ILC (Schritt~7) kommen, nicht über mehr
+PI-Verstärkung.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}clll@{}}
+\toprule
+\textbf{Schritt} & \textbf{Aktion} & \textbf{Voraussetzung} & \textbf{Prüfgröße}\\
+\midrule
+0 & Marken/Encoder einlernen, $L,L_\mathrm{R}$ messen & Mechanik fertig & saubere Marke je Rapport\\
+1 & innere Servoschleifen einstellen & --- & $\omega_n,\zeta$ erreicht\\
+2 & Master + Speedlauf & Schritt 1 & Encoder-Synchronität\\
+3 & Zug aufbauen, $\mathbf B^{-1}$ aktiv & Schritt 2 & Folgefeld stört nicht\\
+4 & Register-PI sequentiell schließen & Schritt 3 & $\omega_c\lesssim0{,}5/\Tt$\\
+5 & Smith-Prädiktor zuschalten & stabile PI & schnelleres Ausregeln\\
+6 & Kalman/Störbeobachter & stabile Marken & RMS sinkt\\
+7 & ILC winkelindiziert & stationär, konst.\ $v$ & periodischer Rest sinkt\\
+\bottomrule
+\end{tabular}
+\caption{Start-up-Reihenfolge der Registerregelung mit Voraussetzung und Prüfgröße
+je Schritt.}
+\label{tab:startup_reg}
+\end{table}
+
+\begin{merkbox}[Häufige Fehlerquellen beim Hochlauf]
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt, topsep=2pt]
+\item \textbf{Sensor-/Encoder-Offset} $\rightarrow$ konstanter Scheinfehler, der die
+Bahn überspannt.
+\item \textbf{Entkoppler-Vorzeichen} $\rightarrow$ instabile Kaskade
+(Schritt~3 zuerst verifizieren).
+\item \textbf{ILC zu früh} (instationär) $\rightarrow$ Lernen auf ungültiger
+Strecke, Aufschwingen.
+\item \textbf{Register-Sprung statt Rampe} $\rightarrow$ Zugimpuls stört
+Nachbarfelder (Querkopplung $\kappa$, Gl.~\ref{eq:kappa}).
+\item \textbf{Smith mit falscher $\Tt$} $\rightarrow$ Prädiktionsfehler; am besten
+$\Tt(v)=L/v$ geschwindigkeitsgeführt --- oder gleich als Längen-FIFO
+implementieren (Abschn.~\ref{sec:laenge}), der ist auch rampenfest.
+\end{itemize}
+\end{merkbox}
+
+% ============================ 19 ZUSAMMENFASSUNG ============================
+\section{Zusammenfassung -- das Wesentliche auf einen Blick}
+
+\begin{kernbox}[Registerregelung in fünf Sätzen (das 80/20-Destillat)]
+\begin{enumerate}[leftmargin=1.4em, itemsep=3pt]
+\item \textbf{Ursache:} Registerfehler $=$ ungleiche \emph{Dehnung} der Bahn
+      zwischen zwei Druckwerken (Gl.~\ref{eq:hooke}).
+\item \textbf{Modell:} Lage $=\int v \Rightarrow$ \emph{Integrator}; Transport
+      $\Rightarrow$ \emph{Totzeit} $\Tt=L/v$. Strecke:
+      $G(s)=\dfrac{K_\mathrm s}{s}e^{-\Tt s}$ (Gl.~\ref{eq:plant}).
+\item \textbf{Grenze:} Die Totzeit deckelt die Bandbreite,
+      $\omega_c \lesssim 0{,}5\,v/L$ (Gl.~\ref{eq:bw}).
+\item \textbf{Regler:} \emph{PI} reicht für $\sim\SI{80}{\percent}$; bei höheren
+      Anforderungen \emph{Smith-Prädiktor} (mit geschwindigkeitsgeführter Totzeit),
+      plus \emph{Vorsteuerung} der Oberlauf-Störungen.
+\item \textbf{Aktor:} Registerwalze (Pfadlänge) \emph{oder} Servo-Drehzahlversatz
+      --- beide erzeugen die relative Geschwindigkeit $u$.
+\item \textbf{Mehrwerk:} Bei vier Werken koppeln die Felder \emph{stromabwärts}
+      (Gl.~\ref{eq:cascade}); eine Oberlauf-Korrektur stört das Folgefeld.
+      Entkoppelt wird \emph{dynamisch} über den Washout $W(s)$
+      \eqref{eq:Ddyn} --- statisches $\kappa$ versagt bei langsamen wie bei
+      schnellen Korrekturen (Abb.~\ref{fig:decoupler}).
+\item \textbf{Grenzen \& Lernen:} Smith macht Feedback schneller, verhindert aber
+      nicht den Totzeit-Ausschlag $d\cdot\Tt$. \emph{Wiederkehrende}
+      (zylindersynchrone) Störungen über der Bandbreite löst nur eine lernende
+      Vorsteuerung --- \emph{ILC} (Gl.~\ref{eq:ilc}, hier $-\SI{91}{\percent}$).
+\item \textbf{2-DOF:} Bekannte Offsets (Splice, Jobstart) werden als
+      Soll-Trajektorie \emph{vorgesteuert} ($v_{\mathrm{ff}}=\dot r(t+\Tt)$ über
+      $\mathbf B^{-1}$); der PI wirkt auf $r-e$ und bleibt allein für Zugstörungen
+      zuständig (Gl.~\ref{eq:2dof_track}). Korrekturtempo $=$ Werkstofffrage, nicht
+      Reglerfrage (Gl.~\ref{eq:2dof_Tmin}).
+\item \textbf{Schätzung:} Ein intermittierender \emph{Kalman-Filter}
+      (Gl.~\ref{eq:kf_pred_x}) prädiziert $\hat e$ zeitkontinuierlich und
+      korrigiert nur an den transportverzögerten Marken --- kontinuierliches
+      Reglersignal trotz getakteter Messung, Rauschglättung und Störschätzung
+      (hier RMS $-47\%$). Die Totzeitgrenze bleibt davon unberührt.
+\end{enumerate}
+\end{kernbox}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Größe} & \textbf{Symbol} & \textbf{Bedeutung} \\
+\midrule
+Registerfehler   & $e$            & geregelte Lageabweichung \\
+Dehnung          & $\varepsilon$  & $\approx T/(EA)$, Hooke \\
+Totzeit          & $\Tt=L/v$      & Transport durch das Feld \\
+Stellgröße       & $u$            & relative Geschwindigkeit \\
+Strecke          & $G(s)$         & $\tfrac{K_\mathrm s}{s}\,e^{-\Tt s}$ \\
+Bandbreitengrenze& $\omega_c$     & $\lesssim 0{,}5/\Tt$ \\
+\bottomrule
+\end{tabular}
+\caption{Symbolübersicht.}
+\end{table}
+
+\begin{kernbox}[Was Weltklasse-Systeme auszeichnet --- die neun Hebel]
+\begin{enumerate}[leftmargin=1.6em, itemsep=2pt, topsep=2pt]
+\item \textbf{Längen- statt zeitsynchron:} alle Totzeitelemente
+(Smith-Puffer, ILC-Vorhalt, KF-Horizont) encoder-indiziert ---
+exakt auch bei Rampen (Abschn.~\ref{sec:laenge}).
+\item \textbf{Draw als Stellgröße:} $r=\Delta v/v$ macht die Strecke
+\eqref{eq:Gxi} rein geometrisch --- ein Parametersatz für alle
+Geschwindigkeiten.
+\item \textbf{Zug-Störgrößenaufschaltung} \eqref{eq:zugff}: die Lastzelle
+sieht die Störung vor der Marke --- der einzige Mechanismus, der die
+Totzeitgrenze \emph{umgeht}.
+\item \textbf{Gefilterter Smith-Prädiktor} (Normey-Rico) statt nacktem Smith:
+Robustheit gegen $\Tt$-Restfehler ist einstellbar, der Offset der
+I-Strecke behoben.
+\item \textbf{Kalman zwischen den Marken:} kontinuierliche Schätzung +
+Störzustand erlauben höhere Verstärkung als die rohe ZOH-Marke.
+\item \textbf{ILC winkelindiziert} mit nullphasigem Q-Filter und
+Totzeit-Vorhalt: zylindersynchrone Störungen verschwinden über
+Wiederholungen --- jenseits jeder Feedback-Bandbreite.
+\item \textbf{Dynamische Entkopplung} \eqref{eq:Ddyn}: der Washout $W(s)$
+kompensiert nur den \emph{frischen} Anteil des Nachbar-Befehls --- statisches
+$\kappa$ stört langsame Korrekturen aktiv.
+\item \textbf{Rampen-Feedforward} \eqref{eq:rampff} und rampenindizierte ILC:
+Register bleibt \emph{während} der Beschleunigung in der Toleranz.
+\item \textbf{Disziplin bei der Inbetriebnahme} (Tab.~\ref{tab:startup_reg}):
+jede Schicht einzeln verifiziert --- Reihenfolge ist nicht verhandelbar.
+\end{enumerate}
+\end{kernbox}
+
+\begin{merkbox}[Fünf häufige Irrtümer --- und was stattdessen gilt]
+\begin{enumerate}[leftmargin=1.5em, itemsep=3pt, topsep=2pt]
+\item \emph{„Mehr Verstärkung macht das Register schneller.``} --- Nein: die
+Totzeit deckelt $\omega_c\lesssim0{,}5/\Tt$ \eqref{eq:pmlimit}; mehr $K_p$
+erzeugt nur Schwingen. Schneller wird man \emph{strukturell}: Smith,
+Vorsteuerung, ILC.
+\item \emph{„Der Smith-Prädiktor beseitigt die Totzeit.``} --- Er nimmt sie nur
+aus dem \emph{Regelkreis}. In der Störantwort bleibt der Ausschlag
+$d\cdot\Tt$ unvermeidbar (Abb.~\ref{fig:sim-smith}) --- den verhindert nur
+Vorsteuerung, bevor die Störung wirkt.
+\item \emph{„Die Kopplung ist konstant, statisch entkoppeln reicht.``} ---
+Sie ist ein Washout: statisches $\kappa$ stört langsame Korrekturen
+\emph{aktiv} und unterkompensiert schnelle (Abb.~\ref{fig:decoupler}).
+\item \emph{„Regler in den ms-Task, Totzeit in Millisekunden.``} --- Totzeit
+ist eine \emph{Strecke}. Zeitpuffer versagen bei Rampen und laufen im
+Stillstand falsch weiter; Längen-FIFO und Draw machen die Strecke exakt
+drehzahlinvariant (Abschn.~\ref{sec:laenge}).
+\item \emph{„Zylindersynchrone Störungen regelt ein guter Regler aus.``} ---
+$f_\mathrm{rev}\gg\omega_c$: kein Feedback der Welt erreicht sie. Sie
+\emph{wiederholen} sich aber exakt --- und Wiederholung kann man lernen (ILC).
+\end{enumerate}
+\end{merkbox}
+
+% ============================ QUELLEN ============================
+\section*{Quellen}
+\addcontentsline{toc}{section}{Quellen}
+\small
+\begin{thebibliography}{9}
+
+\bibitem{brandenburg2003}
+G.~Brandenburg, \emph{New Mathematical Models and Control Strategies for Rotary
+Printing Presses and Related Web Handling Systems.} (Modelle für Bahnzug und
+Registerfehler; das Bahnverhalten ist durch Verzögerungs-, Integral- und
+Totzeitglieder bestimmt.)
+\url{https://www.researchgate.net/publication/266068829}
+
+\bibitem{brandenburg2006eshaft}
+G.~Brandenburg, S.~Geißenberger, A.~Klemm, \emph{Noninteracting Control of Web
+Forces and Cut-Off Register Errors in Rotary Printing Presses with Electronic
+Line Shafts}, EPE, 16 (2006) 38--44. (Entkoppelte Regelung über die elektronische
+Königswelle.)
+\url{https://www.researchgate.net/publication/257774716}
+
+\bibitem{shaftless2013}
+\emph{Machine Directional Register System Modeling for Shaft-Less Drive Gravure
+Printing Machines}, Mathematical Problems in Engineering (2013). (Herleitung des
+MD-Registermodells über Dehnung und Transportzeit für wellenlose Antriebe.)
+\url{https://www.hindawi.com/journals/mpe/2013/251636/}
+
+\bibitem{ieee2007smith}
+\emph{Model and Control for Gravure Register Printing System}, IEEE Conf.\ Publ.
+(Identifikation als Totzeitsystem, Regelung mit Smith-Fuzzy-PID.)
+\url{https://ieeexplore.ieee.org/document/4347536/}
+
+\bibitem{adrc2014}
+\emph{Research on the Register System Modelling and Control of Gravure Printing
+Press.} (Entkopplung mit Vorsteuerung und aktiver Störgrößenunterdrückung, ADRC.)
+\url{https://www.researchgate.net/publication/258177115}
+
+\bibitem{kang2013}
+\emph{Modeling and Compensation of the Machine Directional Register in
+Roll-to-Roll Printing.} (Registerfehler-Kompensator auf Basis des
+Brandenburg-Modells; experimentell $\pm\SI{75}{\micro\meter}$.)
+\url{https://www.researchgate.net/publication/257427322}
+
+\bibitem{wang2023stilc}
+Z.~Wang, X.~Jin, \emph{Spatial-Terminal Iterative Learning Control for
+Registration Error Elimination in High-Precision Roll-to-Roll Printing Systems},
+ASME MSEC 2023, V002T05A009. (ILC gegen winkelperiodische Störungen; reine
+Feedback-Regelung führt den Registerfehler „wegen Verzögerung`` nicht gegen
+Null.) \url{https://doi.org/10.1115/MSEC2023-106259}, arXiv:2503.08835
+
+\bibitem{bristow2006}
+D.~A.~Bristow, M.~Tharayil, A.~G.~Alleyne, \emph{A Survey of Iterative Learning
+Control}, IEEE Control Systems Magazine, 26(3) (2006) 96--114. (Grundlegende
+Übersicht: Lerngesetze, Konvergenz, Q-Filter.)
+
+\bibitem{repc2019}
+\emph{Multivariable Repetitive Control: Decentralized Designs with Application to
+Continuous Media Flow Printing}, (2019). (Repetitive Control als kontinuierliches
+Pendant der ILC; experimentell an einer industriellen R2R-Druckmaschine.)
+\url{https://www.researchgate.net/publication/337035115}
+
+\bibitem{skogestad2003}
+S.~Skogestad, \emph{Simple analytic rules for model reduction and PID controller
+tuning}, Journal of Process Control, 13 (2003) 291--309. (SIMC-Regeln, u.\,a.\
+für integrierende Strecken mit Totzeit.)
+
+\bibitem{bristol1966}
+E.~H.~Bristol, \emph{On a new measure of interaction for multivariable process
+control}, IEEE Trans.\ Autom.\ Control, 11 (1966) 133--134. (Relative Gain Array.)
+
+\bibitem{amann1996}
+N.~Amann, D.~H.~Owens, E.~Rogers, \emph{Iterative learning control using optimal
+feedback and feedforward actions}, Int.\ J.\ Control, 65 (1996) 277--293.
+(Norm-optimale ILC, NOILC.)
+
+\bibitem{longman2000}
+R.~W.~Longman, \emph{Iterative learning control and repetitive control for
+engineering practice}, Int.\ J.\ Control, 73 (2000) 930--954. (Entwurf von
+Lerngesetz und Q-Filter, Robustheit in der Praxis.)
+
+\bibitem{kalman1960}
+R.~E.~Kalman, \emph{A New Approach to Linear Filtering and Prediction Problems},
+Transactions of the ASME, J.\ Basic Engineering, 82 (1960) 35--45.
+(Ursprung des Kalman-Filters.)
+
+\bibitem{johnson1971}
+C.~D.~Johnson, \emph{Accommodation of external disturbances in linear regulator
+and servomechanism problems}, IEEE Trans.\ Autom.\ Control, 16(6) (1971)
+635--644. (Disturbance-Accommodating Control / Störbeobachter mit augmentiertem
+Zustand.)
+
+\end{thebibliography}
+
+\end{document}
